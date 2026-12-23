@@ -1,0 +1,85 @@
+# Metabase config-file template: `mbp` seeds each instance's copy from it on first
+# start. Every hostname points at the services `mbp` brings up (Postgres, mailpit,
+# Caddy *.metabase.localhost). MB_DB_* and MBP_* are set by mbp;
+# MBP_PASSWORD and MBP_API_KEY are generated: ~/.metabase-playground/secrets/{password,api-key}.
+# https://www.metabase.com/docs/latest/configuring-metabase/config-file
+version: 1
+config:
+  users:
+    - first_name: Admin
+      last_name: McAdminface
+      password: "{{ env MBP_PASSWORD }}"
+      email: admin@example.com
+      is_superuser: true
+    - first_name: Alice
+      last_name: Analyst
+      password: "{{ env MBP_PASSWORD }}"
+      email: alice@example.com
+    - first_name: Bob
+      last_name: Builder
+      password: "{{ env MBP_PASSWORD }}"
+      email: bob@example.com
+  api-keys:
+    - name: Admin API Key
+      creator: admin@example.com
+      key: "{{ env MBP_API_KEY }}"
+      group: admin
+  databases:
+    - name: Metabase Internal Application Database
+      engine: "{{ env MB_DB_TYPE }}"
+      details:
+        dbname: "{{ env MB_DB_DBNAME }}"
+        host: "{{ env MB_DB_HOST }}"
+        port: "{{ env MB_DB_PORT }}"
+        user: "{{ env MB_DB_USER }}"
+        password: "{{ env MB_DB_PASS }}"
+      settings:
+        database-enable-table-editing: true
+        database-enable-actions: true
+    - name: My Test Database
+      engine: postgres
+      details:
+        dbname: postgres
+        host: "{{ env MB_DB_HOST }}"
+        port: "{{ env MB_DB_PORT }}"
+        user: "{{ env MB_DB_USER }}"
+        password: "{{ env MB_DB_PASS }}"
+      settings:
+        database-enable-table-editing: true
+        database-enable-actions: true
+  settings:
+    anon-tracking-enabled: false
+    # mailpit, started natively by `mbp` (downloaded on demand)
+    email-smtp-host: localhost
+    email-smtp-port: 1025
+    email-smtp-security: none
+    # per-instance sender, so mailpit can be filtered per instance (MBP_ID is set by `mbp`)
+    email-from-address: "{{ env MBP_ID }}@metabase.localhost"
+    # email-smtp-username: ""
+    # email-smtp-password: ""
+    jwt-enabled: true
+    # SSO only: no email/password form (needs SSO on; the users keep MBP_PASSWORD for when it is set back to true)
+    enable-password-login: false
+    # SCIM at <site>/api/ee/scim/v2; its token comes from Admin > Authentication > User provisioning
+    scim-enabled: true
+    # Caddy sends X-Forwarded-Proto: https; mbp's own calls to http://localhost:<port> send it too (jars.go)
+    redirect-all-requests-to-https: true
+    # groups come from the JWT that mbp signs (JWT_GROUPS in lifecycle.go), at each JWT login
+    jwt-group-sync: true
+    jwt-shared-secret: "{{ env MB_JWT_SHARED_SECRET }}"
+    # No IdP service runs natively; `mbp login` signs JWTs directly
+    # and hits /auth/sso?jwt=..., so this URI is only a config-validity placeholder.
+    jwt-identity-provider-uri: "https://jwt.{{ env MBP_HOST }}?metabase_url={{ env MB_SITE_URL }}"
+    enable-embedding-interactive: true
+    enable-embedding-sdk: true
+    embedding-app-origins-interactive: "https://full-app-embed.{{ env MBP_HOST }}"
+    # the SDK playground of this instance (`mbp sdk <id>`)
+    embedding-app-origins-sdk: "https://sdk-{{ env MBP_ID }}.{{ env MBP_HOST }}"
+    # Git remote-sync against a local bare repo, ~/.metabase-playground/git/<id>.git,
+    # created by `mbp` on start (MBP_GIT_URL is its file:// URL). Metabase clones
+    # it through JGit's local transport: no server, no token. Config-file values
+    # land in the app DB, so they can still be changed from Admin > Git at runtime;
+    # the file re-applies them on the next start.
+    remote-sync-url: "{{ env MBP_GIT_URL }}"
+    remote-sync-branch: main
+    remote-sync-type: read-write

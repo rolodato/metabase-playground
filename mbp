@@ -1,0 +1,22 @@
+#!/bin/sh
+# mbp — the Metabase playground. A launcher: the program is the Go sources next to it.
+#
+# `go run` rather than a build step, so an edit to any .go file takes effect on the next
+# call (and `serve` notices and re-execs itself). It costs ~0.5 s of compile per call;
+# `go build -o mbp-go . && ./mbp-go ...` if that gets in the way.
+#
+# Install by symlinking it onto PATH: ln -s "$PWD/mbp" ~/.local/bin/mbp
+self=$0
+while [ -L "$self" ]; do                      # follow a symlink to the repo
+	link=$(readlink "$self")
+	case $link in
+	/*) self=$link ;;
+	*) self=$(dirname "$self")/$link ;;
+	esac
+done
+MBP_DIR=$(cd "$(dirname "$self")" && pwd)
+MBP_SELF=$MBP_DIR/$(basename "$self")
+export MBP_SELF       # how a detached `serve` and the source-change re-exec start mbp again
+export MBP_CWD="$PWD" # go run has to run inside the module; mbp chdirs back to here
+cd "$MBP_DIR" || exit 1
+exec go run . "$@"

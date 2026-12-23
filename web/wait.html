@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><title>starting {iid}</title>
+<style>body{font:15px system-ui;max-width:640px;margin:80px auto;padding:0 20px;color:#333}pre{background:#111;color:#ccc;padding:10px;height:320px;overflow:auto;font-size:12px;white-space:pre-wrap}a{color:#509ee3}</style>
+<h2>Starting metabase-{iid} ({version})…</h2>
+<p id=st>Starting…</p>
+<p>This page reloads when the instance is healthy. <a href="https://{ui}">mbp dashboard</a></p>
+<pre id=log></pre>
+<script>
+const es=new EventSource('https://{ui}/api/log/{iid}');let buf=[],raf=0;
+es.onmessage=e=>{buf.push(e.data);if(!raf)raf=requestAnimationFrame(()=>{raf=0;const p=document.getElementById('log');p.append(buf.join('\n')+'\n');buf=[];p.scrollTop=p.scrollHeight})};
+setInterval(()=>fetch('/livez',{cache:'no-store'}).then(r=>r.ok&&r.json()).then(j=>{if(j&&j.status==='ok')location.reload()}).catch(()=>{}),3000);
+const st=()=>fetch('https://{ui}/api/state').then(r=>r.json()).then(s=>{const d=s.Jars.find(j=>j.Version==='{version}'&&!j.Ready);
+ document.getElementById('st').textContent=d?`Downloading {version}.jar… ${d.SizeMB}${d.TotalMB?' / '+d.TotalMB:''} MB`:'Starting the JVM… (watch the log below)'}).catch(()=>{});st();setInterval(st,2000);
+</script>

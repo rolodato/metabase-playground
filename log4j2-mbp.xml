@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Merged on top of the jar's own log4j2.xml by mbp (-Dlog4j2.configurationFile=log4j2.xml,<this file>; log4j2
+     composite configuration). Only adds: drop the request-log lines of the health polls mbp and the dashboard make
+     every few seconds. Messages are ANSI-colored, hence the leading .* -->
+<Configuration>
+  <Loggers>
+    <Logger name="metabase.server.middleware.log" level="DEBUG">
+      <RegexFilter regex=".*GET /(livez|readyz|api/health) .*" onMatch="DENY" onMismatch="NEUTRAL"/>
+    </Logger>
+  </Loggers>
+</Configuration>

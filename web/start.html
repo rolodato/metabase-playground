@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><title>stopped {iid}</title>
+<style>body{font:15px system-ui;max-width:640px;margin:80px auto;padding:0 20px;color:#333}button{font:inherit}a{color:#509ee3}</style>
+<h2>metabase-{iid} ({version}) is stopped</h2>
+<p><button onclick="this.disabled=true;fetch('/__mbp/start',{method:'POST'}).then(()=>location.reload(),()=>{this.disabled=false})">start</button> <a href="https://{ui}">mbp dashboard</a></p>

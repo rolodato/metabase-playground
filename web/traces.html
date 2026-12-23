@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Explore traces {{.ID}}</title>
+<style>
+:root{--bg:#fff;--fg:#222;--mute:#777;--bad:#c33;--link:#509ee3}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1d20;--fg:#ddd;--mute:#888}}
+body{font:14px system-ui;background:var(--bg);color:var(--fg);margin:0 auto;padding:16px;max-width:1300px}
+h1{font-size:18px}h2{font-size:15px;margin:28px 0 2px}p{color:var(--mute);margin:2px 0 8px}a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.mute{color:var(--mute)}.err{color:var(--bad)}summary{cursor:pointer;padding:3px 0}
+.v{columns:360px;column-gap:32px;padding:2px 0 10px 16px}.v>div{break-inside:avoid;display:flex;gap:10px;padding:2px 0;overflow-wrap:anywhere}
+.v .mute{flex:none;min-width:34px;text-align:right;font-variant-numeric:tabular-nums}h3{font-size:14px;margin:18px 0 2px}
+</style>
+{{define "items"}}<div class=v>{{range .Items}}<div><span class=mute>{{.N}}</span><a href="{{.Link}}">{{.Label}}</a></div>{{end}}{{if .More}}<div class=mute>and {{.More}} more</div>{{end}}</div>{{end}}
+<p>{{range .IDs}}{{if eq . $.ID}}<b>{{.}}</b>{{else}}<a href="/traces/{{.}}">{{.}}</a>{{end}} · {{end}}<a href="{{.Jaeger}}">Jaeger</a> · <a href="/">dashboard</a>{{if .IDs}} · <button onclick="purge(this)">delete all traces</button>{{end}}</p>
+<script>
+function purge(b){
+ if(!confirm('Delete the traces of ALL instances? They share one store. This cannot be undone.'))return;
+ b.disabled=true;b.textContent='deleting…';
+ fetch('/api/purge-traces',{method:'POST'}).then(r=>r.json()).then(j=>{if(j.error)alert(j.error);location.reload()}).catch(e=>{alert(e);location.reload()});
+}
+</script>
+<h1>Explore the traces of {{.ID}}</h1>
+{{if .Err}}<p class=err>{{.Err}}</p><p>Jaeger starts with the first instance that has tracing on.</p>
+{{else if not (or .Requests .Jobs .Steps)}}<p>Jaeger has no traces of the last 72 hours.</p>
+{{else}}<p>Found in the newest traces. Each link opens a Jaeger search.</p>
+<h2>Databases</h2><p>The databases that got SQL, and the operations that sent it.</p>
+{{range .DBs}}<details><summary><b>{{.Name}}</b> <span class=mute>{{.N}} statements</span> · <a href="{{.Link}}">all</a></summary>{{template "items" .}}</details>
+{{end}}
+<h2>Tags</h2><p>Details that Metabase adds to its traces, such as IDs and names.</p>
+{{range .Tags}}<details><summary><b>{{.Name}}</b> <span class=mute>{{.N}}</span></summary>{{template "items" .}}</details>
+{{end}}
+<h2>Operations</h2><p>The first operation in each trace. The numbers count traces.</p>
+{{if .Jobs}}<h3>Scheduled jobs</h3>{{range .Jobs}}{{template "items" .}}{{end}}{{end}}
+{{if .Steps}}<h3>Background work</h3>{{range .Steps}}{{template "items" .}}{{end}}{{end}}
+{{if .Requests}}<h3>Requests</h3>{{range .Requests}}<details><summary><b>{{.Name}}</b> <span class=mute>{{.N}}</span></summary>{{template "items" .}}</details>
+{{end}}{{end}}
+{{end}}

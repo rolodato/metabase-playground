@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>create {iid}</title>
+<style>body{font:15px system-ui;max-width:640px;margin:80px auto;padding:0 20px;color:#333}select,input,button{font:inherit}a{color:#509ee3}</style>
+<h2>metabase-{iid} does not exist yet</h2>
+<form method=post action="/__mbp/create">
+<p>Version: <select id=ed><option value=v1.>EE</option><option value=v0.>OSS</option></select> <select name=version id=version required>{options}</select> <button>create + start</button></p>
+<script>const all=[...version.options];ed.onchange=()=>{const w=version.value.replace(/^v[01]\./,ed.value);version.replaceChildren(...all.filter(o=>o.value.startsWith(ed.value)));version.value=all.some(o=>o.value===w)?w:version.options[0]?.value||''};ed.onchange()</script>
+<p><a href="https://{ui}">mbp dashboard</a></p>
+</form>

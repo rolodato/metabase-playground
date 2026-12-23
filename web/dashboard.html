@@ -1,0 +1,82 @@
+<!doctype html><meta charset=utf-8><title>mbp</title>
+<style>
+:root{--bg:#fff;--fg:#222;--mute:#777;--line:#ddd;--ok:#2a9d5c;--bad:#c33;--link:#509ee3;--warn:#c90}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1d20;--fg:#ddd;--mute:#888;--line:#333}}
+body{font:14px system-ui;background:var(--bg);color:var(--fg);margin:0;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr);max-width:1500px}
+#gutter{display:none;cursor:col-resize;margin:0 -5px;border-radius:3px}#gutter:hover,#gutter.drag{background:var(--link)}
+@media(min-width:900px){body{grid-template-columns:minmax(0,var(--left,auto)) 5px minmax(0,1fr)}#gutter{display:block}}
+h2{font-size:13px;text-transform:uppercase;color:var(--mute);margin:12px 0 6px}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:500}a{color:var(--link);text-decoration:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);opacity:.45;margin-right:6px}.on .dot,.starting .dot{opacity:1}.on .dot{background:var(--ok)}.starting .dot{background:var(--warn);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}.dl{color:var(--warn)}
+button{font:inherit;font-size:12px;padding:2px 6px;cursor:pointer}td button{margin-right:2px}
+.menu{display:inline-block;position:relative;vertical-align:middle}.menu summary{list-style:none;cursor:pointer;padding:0 6px;font-weight:700;color:var(--mute)}.menu summary::-webkit-details-marker{display:none}.menu summary:hover{color:var(--fg)}
+.menu>div{position:absolute;right:0;z-index:2;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px;display:grid;gap:2px;box-shadow:0 2px 8px rgba(0,0,0,.2)}.menu>div button{text-align:left;margin:0;white-space:nowrap}.menu hr{border:0;border-top:1px solid var(--line);margin:2px 0}.menu button.err{color:var(--bad)}
+textarea{width:100%;height:calc(100vh - 140px);min-height:300px;font:12px ui-monospace,monospace;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line)}
+pre{margin:0;background:#111;color:#ccc;padding:10px;height:calc(100vh - 80px);min-height:300px;overflow:auto;font:12px ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}
+#logtitle{display:flex;justify-content:space-between;align-items:center}#tabs button{margin-left:6px}#tabs button.cur{font-weight:700;text-decoration:underline}
+#inst tr{cursor:pointer}#inst tr.sel td{background:rgba(80,158,227,.15)}#svc tr{cursor:pointer}
+.mute{color:var(--mute)}a.mute:hover{color:var(--fg)}.copy{cursor:copy;border-bottom:1px dotted var(--mute)}.err{color:var(--bad)}.ok{color:var(--ok)}
+ul{margin:0;padding-left:18px}li{margin:2px 0}
+</style>
+<div style="overflow-x:auto">
+<h2>Instances</h2><table id=inst></table>
+<div id=svcs hidden><h2>Services</h2><table id=svc></table></div>
+</div>
+<div id=gutter></div>
+<div><h2 id=logtitle><span><span id=logname>log</span><span id=tabs><button id=tab-log class=cur onclick="showTab('log')">log</button><button id=tab-cfg onclick="showTab('cfg')">config</button><button id=tab-env onclick="showTab('env')">env</button></span></span><label><input type=checkbox id=follow checked> follow</label></h2><pre id=log></pre>
+<div id=cfg hidden><textarea id=cfgtext spellcheck=false></textarea><p><button onclick="saveConfig()">save</button> <button onclick="saveConfig(true)">save + restart</button> <span class=mute>applied on next start; reset to default by deleting ~/.metabase-playground/instances/&lt;id&gt;/config.yml</span></p></div>
+<pre id=env hidden></pre></div>
+<script>
+let es=null;
+const $=id=>document.getElementById(id);
+const row=(cls,cells,attrs='')=>`<tr class="${cls}" ${attrs}>${cells.map(c=>`<td>${c}</td>`).join('')}</tr>`;
+function act(cmd,id,q=''){document.querySelectorAll('details[open]').forEach(d=>d.open=false);return fetch(`/api/${cmd}/${id}${q}`,{method:'POST'}).then(r=>r.json()).then(j=>{if(j.error)alert(j.error);refresh()})}
+function refresh(){fetch('/api/state').then(r=>r.json()).then(s=>{
+ const ver=i=>i.Worktree?`<span class=copy data-wt="${i.Worktree}" title="click to copy ${i.Worktree}" onclick="event.stopPropagation();navigator.clipboard.writeText(this.dataset.wt).then(()=>this.textContent='copied')">${i.Version}</span>`:i.Version;
+ const dlOf=i=>s.Jars.find(j=>j.Version===i.Version&&!j.Ready),dlText=d=>`<span class=dl title="downloading ${d.Version}.jar">↓ ${d.SizeMB}${d.TotalMB?' / '+d.TotalMB:''} MB</span>`;
+ const open=$('inst').querySelector('tr:has(details[open])')?.dataset.id;$('inst').innerHTML='<tr><th>id</th><th>version</th><th></th><th></th></tr>'+s.Instances.map(i=>{const dl=dlOf(i);return row((i.Healthy?'on':i.PID||dl?'starting':'')+(i.ID===cur?' sel':''),[
+  `<span class=dot></span>`+(i.PID?`<a href="${i.URL}" target=_blank>${i.ID}</a>`:i.ID),ver(i)+(dl?' '+dlText(dl):i.PID&&!i.Healthy?` <span class=dl>${i.Stopping?'stopping…':'starting…'}</span>`:''),
+  [`<a href="${i.MailURL}" target=_blank title="mailpit, filtered to mail sent from ${i.ID}@metabase.localhost">mail</a>`,
+   i.SDK?`<a href="${i.SDKURL}" target=_blank title="embedding-sdk-playground against ${i.ID}">sdk</a>`:`<a href=# class=mute title="SDK playground is off: click to start it against ${i.ID} (first start runs npm install)" onclick="event.preventDefault();act('sdk','${i.ID}')">sdk</a>`,
+   i.Profiling?`<a href="/traces/${i.ID}" target=_blank title="what ${i.ID} did: Jaeger searches by database, tag (question, job...) or operation">traces</a>`:`<a href=# class=mute title="tracing is off: click to turn it on" onclick="event.preventDefault();if(confirm('Turn tracing on${i.PID?' and restart '+i.ID:''}?'))act('profile','${i.ID}')">traces</a>`,
+   i.Mitm?`<a href="${i.MitmURL}" target=_blank title="mitmproxy, filtered to the outbound HTTP requests of ${i.ID}">requests</a>`:`<a href=# class=mute title="click to capture the outbound HTTP requests of ${i.ID}" onclick="event.preventDefault();if(confirm('Capture outbound requests${i.PID?' and restart '+i.ID:''}?'))act('mitm','${i.ID}')">requests</a>`].join(' · '),
+  (i.PID?`<button onclick="act('stop','${i.ID}')">stop</button><button onclick="act('restart','${i.ID}')">restart</button>`:`<button onclick="act('start','${i.ID}')">start</button>`)
+  +`<details class=menu onclick="event.stopPropagation()"><summary title="more actions">⋯</summary><div>`
+  +(i.SDK?`<button title="stop the embedding-sdk-playground for ${i.ID}" onclick="act('sdk','${i.ID}')">stop sdk playground</button>`:`<button title="start the embedding-sdk-playground against ${i.ID} (first start runs npm install)" onclick="act('sdk','${i.ID}')">start sdk playground</button>`)
+  +`<button title="toggle OpenTelemetry tracing: a span per request/job and per JDBC statement, viewed in Jaeger (restarts)" onclick="if(confirm('Turn tracing ${i.Profiling?'off':'on'}${i.PID?' and restart '+i.ID:''}?'))act('profile','${i.ID}')">${i.Profiling?'tracing off':'tracing on'}</button>`
+  +`<button title="toggle mitmproxy: the outbound HTTP requests of ${i.ID}, with headers and bodies (restarts)" onclick="if(confirm('Turn request capture ${i.Mitm?'off':'on'}${i.PID?' and restart '+i.ID:''}?'))act('mitm','${i.ID}')">${i.Mitm?'request capture off':'request capture on'}</button>`
+  +`<hr><button onclick="if(confirm('Reset DB of ${i.ID}?'))act('reset','${i.ID}')">reset DB</button>`
+  +`<button class=err title="stop, drop its DB, delete ~/.metabase-playground/instances/${i.ID} and git/${i.ID}.git" onclick="if(confirm('Remove ${i.ID}? This deletes its app DB, config, logs and git repo.'))act('rm','${i.ID}')">remove instance</button></div></details>`
+ ],`data-id="${i.ID}" onclick="select('${i.ID}',true)"`)}).join('');
+ if(open){const d=$('inst').querySelector(`tr[data-id="${open}"] details`);if(d)d.open=true}
+ $('svcs').hidden=s.Services.every(v=>v.Running);
+ $('svc').innerHTML=s.Services.map(v=>row((v.Running?'on':'')+(v.Name===cur?' sel':''),[`<span class=dot></span>`+(v.URL?`<a href="${v.URL}" target=_blank>${v.Name}</a>`:v.Name)],v.Name!=='caddy'?`onclick="select('${v.Name}',false)"`:'')).join('');
+})}
+let cur=null,tab='log';
+function select(name,isInst){if(name===cur)return;cur=name;$('logname').textContent=name;$('tab-cfg').hidden=$('tab-env').hidden=!isInst;showLog(name);showTab(isInst?tab:'log');refresh()}
+function showTab(t){tab=t;for(const k of ['log','cfg','env']){$('tab-'+k).classList.toggle('cur',t===k);$(k).hidden=t!==k}
+ if(t==='cfg')fetch('/api/config/'+cur).then(r=>r.text()).then(x=>{$('cfgtext').value=x})
+ if(t==='env')fetch('/api/env/'+cur).then(r=>r.text()).then(x=>{$('env').textContent=x})}
+function showLog(name){
+ if(es)es.close();$('log').textContent='';
+ es=new EventSource('/api/log/'+name);
+ // batch lines per frame and append text nodes: `textContent+=` re-copies the whole log on every line (O(n^2), freezes on big logs)
+ const my=es;let buf=[],raf=0,total=0;
+ es.onopen=()=>{if(es===my){buf=[];total=0;$('log').textContent=''}};// a reconnect (mbp restarted) sends the log from the start again
+ es.onmessage=e=>{buf.push(e.data);if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(es!==my)return;const p=$('log'),s=buf.join('\n')+'\n';buf=[];total+=s.length;p.append(s);
+  while(total>4e6&&p.childNodes.length>1){total-=p.firstChild.length;p.firstChild.remove()}if($('follow').checked)p.scrollTop=p.scrollHeight})};
+}
+function saveConfig(restart){const id=cur;return fetch('/api/config/'+id,{method:'POST',body:$('cfgtext').value}).then(r=>r.json()).then(async j=>{if(j.error)return alert(j.error);
+ if(restart){await act('restart',id);showTab('log')}})}
+const closeMenus=()=>$('inst').querySelectorAll('details[open]').forEach(d=>d.open=false);
+document.addEventListener('click',e=>{if(!e.target.closest('details.menu'))closeMenus()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenus()});
+const LW='mbp.leftw',setW=w=>{document.body.style.setProperty('--left',w);document.body.style.maxWidth='none'};
+if(localStorage[LW])setW(localStorage[LW]);
+$('gutter').onpointerdown=e=>{e.preventDefault();const g=$('gutter');g.classList.add('drag');g.setPointerCapture(e.pointerId);
+ g.onpointermove=ev=>{const w=Math.max(240,Math.min(ev.clientX-16,innerWidth-360))+'px';setW(w);localStorage[LW]=w};
+ g.onpointerup=()=>{g.classList.remove('drag');g.onpointermove=g.onpointerup=null}};
+select('mbp',false);// a hidden tab must not poll: each /api/state runs git status on every dev worktree
+setInterval(()=>document.hidden||refresh(),4000);document.addEventListener('visibilitychange',()=>document.hidden||refresh());
+</script>
