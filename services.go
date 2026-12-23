@@ -57,7 +57,7 @@ processors:
     name:
       from_attributes: [http.method, http.url]
       separator: " "
-  transform:  # mbp.id = instance id ("metabase-66" -> "66"), so Jaeger's link patterns (jaegerEnsure) can build instance URLs
+  transform:  # mbp.id = instance name ("metabase-66" -> "66"), so Jaeger's link patterns (jaegerEnsure) can build instance URLs
     trace_statements:
       - context: resource
         statements:
@@ -139,7 +139,7 @@ processors:
     traces:
       span:
         - 'attributes["db.statement"] == "DISCARD ALL;"'  # c3p0 pool maintenance on its helper threads
-        # A JDBC span on the app DB (metabase_<id>) with no parent is the Quartz scheduler polling QRTZ_* or a pool checkout
+        # A JDBC span on the app DB (metabase_<name>) with no parent is the Quartz scheduler polling QRTZ_* or a pool checkout
         # on a helper thread: hundreds per minute, one span each. Not so for other databases: sync runs its warehouse
         # queries on worker threads, where the agent has no parent, and these spans are the only ones with the SQL.
         - 'IsRootSpan() and instrumentation_scope.name == "io.opentelemetry.jdbc" and (attributes["db.system"] == nil or (attributes["db.name"] != nil and IsMatch(attributes["db.name"], "^metabase_")))'
@@ -233,8 +233,8 @@ func gitObject(d, kind, body string) string {
 	return id
 }
 
-// gitRepo is the bare repo git/<id>.git with an initial empty commit on main, the remote-sync target for
-// instance <id>. Metabase clones it through JGit's file:// transport: no server, no token, any OS. Written by hand, so
+// gitRepo is the bare repo git/<name>.git with an initial empty commit on main, the remote-sync target for
+// instance <name>. Metabase clones it through JGit's file:// transport: no server, no token, any OS. Written by hand, so
 // that mbp does not need git.
 func gitRepo(iid string) string {
 	d := filepath.Join(HOME, "git/"+iid+".git")

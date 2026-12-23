@@ -129,7 +129,7 @@ func instanceEnv(iid string) map[string]string {
 		"MBP_HOST":                             uiHost(),           // for {{ env MBP_HOST }} in config.yml: metabase.localhost, with the port when it is not 443
 		"MBP_API_KEY":                          secret("api-key"),  // for {{ env MBP_API_KEY }} in config.yml
 		"MBP_PASSWORD":                         secret("password"), // for {{ env MBP_PASSWORD }} in config.yml: every test user's
-		"MBP_GIT_URL":                          gitURL(iid),        // for {{ env MBP_GIT_URL }} in config.yml (remote-sync-url); creates git/<id>.git
+		"MBP_GIT_URL":                          gitURL(iid),        // for {{ env MBP_GIT_URL }} in config.yml (remote-sync-url); creates git/<name>.git
 		"MB_COLORIZE_LOGS":                     "false",            // log is a file; ANSI codes just render as [35m
 	}
 	if tok := premiumToken(iid); tok != "" { // not set when empty: that would hide one saved in Admin
@@ -230,7 +230,7 @@ func setHealth(m map[string]bool) {
 func watchHealth() {
 	for {
 		m := map[string]bool{}
-		for _, iid := range instanceIDs() {
+		for _, iid := range instanceNames() {
 			m[iid] = instancePID(iid) != 0 && healthy(lcAppPort(iid))
 		}
 		setHealth(m)
@@ -278,7 +278,7 @@ func waitReady(iid string, port int, timeout time.Duration) {
 // --- start / stop --------------------------------------------------------------
 
 func startInstance(iid string, doOpen bool) {
-	checkID(iid)
+	checkName(iid)
 	if instancePID(iid) == 0 { // before the download of the jar
 		requirePremiumToken(iid, instanceVersion(iid))
 	}
@@ -335,7 +335,7 @@ func stopping(iid string, pid int) bool {
 }
 
 func stopInstance(iid string) {
-	checkID(iid)
+	checkName(iid)
 	pidf := filepath.Join(instanceDir(iid), "metabase.pid")
 	if exists(pidf) {
 		logf("Stopping metabase-%s", iid)
@@ -360,14 +360,14 @@ func resetInstance(iid string, doOpen bool) {
 	if wasRunning {
 		startInstance(iid, doOpen)
 	} else {
-		logf("DB reset. Start with: mbp start -i %s", iid)
+		logf("DB reset. Start with: mbp start -n %s", iid)
 	}
 }
 
-// removeInstance stops, drops the app DB, and deletes instances/<id> and git/<id>.git
+// removeInstance stops, drops the app DB, and deletes instances/<name> and git/<name>.git
 // (the jar stays cached).
 func removeInstance(iid string) {
-	checkID(iid)
+	checkName(iid)
 	stopInstance(iid)
 	pgEnsure()
 	logf("Dropping database %s", instanceDBName(iid))

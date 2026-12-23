@@ -25,29 +25,29 @@ var (
 	instSplitRE   = regexp.MustCompile(`[.-]`)
 )
 
-// RESERVED are the ids whose hostname, Caddy route ("mbp-<id>") or log name is mbp's own.
+// RESERVED are the names whose hostname, Caddy route ("mbp-<name>") or log name is mbp's own.
 var RESERVED = set("jwt", "mailpit", "jaeger", "mitm", "ui", "catchall", "loopback", "pg", "otelcol", "mbp")
 
-// maxID keeps backupName within the 63 bytes that Postgres silently cuts a name to.
-const maxID = 18
+// maxName keeps backupName within the 63 bytes that Postgres silently cuts a name to.
+const maxName = 18
 
-func validID(iid string) bool {
-	return ID_RE.MatchString(iid) && len(iid) <= maxID && !RESERVED[iid] &&
-		!strings.HasPrefix(iid, "sdk-") && !strings.HasPrefix(iid, "api-") // sdk-<id> and sdk-api-<id> are hostnames
+func validName(iid string) bool {
+	return NAME_RE.MatchString(iid) && len(iid) <= maxName && !RESERVED[iid] &&
+		!strings.HasPrefix(iid, "sdk-") && !strings.HasPrefix(iid, "api-") // sdk-<name> and sdk-api-<name> are hostnames
 }
 
-func checkID(iid string) {
-	if !validID(iid) {
-		fail("invalid instance id: %q (lowercase letters, digits and single hyphens, at most %d; some names are reserved)", iid, maxID)
+func checkName(iid string) {
+	if !validName(iid) {
+		fail("invalid instance name: %q (lowercase letters, digits and single hyphens, at most %d; some names are reserved)", iid, maxName)
 	}
 }
 
 // instanceExists is whether the instance was created: its directory alone can also hold a token saved before that.
 func instanceExists(iid string) bool {
-	return validID(iid) && exists(filepath.Join(instanceDir(iid), "version"))
+	return validName(iid) && exists(filepath.Join(instanceDir(iid), "version"))
 }
 
-// instancePort hashes the id into the 4000+ range;
+// instancePort hashes the name into the 4000+ range;
 // changing the "mbp-" seed moves every instance's port.
 func instancePort(iid string) int {
 	off := int(posixCksum([]byte("mbp-"+iid))%900) + 100
@@ -60,7 +60,7 @@ func instanceCreated(iid string) time.Time {
 	return mtime(filepath.Join(instanceDir(iid), "session-secret"))
 }
 
-// jaegerURL is Jaeger's search page filtered on this instance's service name (metabase-<id>), from its creation on. Filter
+// jaegerURL is Jaeger's search page filtered on this instance's service name (metabase-<name>), from its creation on. Filter
 // further there with tags, e.g. db.name=<dbname> or db.statement=...; Metabase's own spans (wrap-trace) are exported too.
 func jaegerURL(iid string) string {
 	// Jaeger refuses a start without an end; one in the future lets a reload of the page show new traces
@@ -87,13 +87,13 @@ func mailURL(iid string) string {
 	return fmt.Sprintf("https://mailpit.%s/search?q=%s", uiHost(), url.QueryEscape(q))
 }
 
-// profiling reports OpenTelemetry tracing enabled for this instance (marker file instances/<id>/otel).
+// profiling reports OpenTelemetry tracing enabled for this instance (marker file instances/<name>/otel).
 func profiling(iid string) bool {
 	return exists(filepath.Join(instanceDir(iid), "otel"))
 }
 
 func setProfiling(iid string, on bool) {
-	checkID(iid)
+	checkName(iid)
 	m := filepath.Join(instanceDir(iid), "otel")
 	if on {
 		mkdirAll(instanceDir(iid))
@@ -212,7 +212,7 @@ func jarProps(jar string) map[string]string {
 	return props
 }
 
-// instanceVersion is the pinned version from instances/<id>/version, "" for an instance that does not exist.
+// instanceVersion is the pinned version from instances/<name>/version, "" for an instance that does not exist.
 func instanceVersion(iid string) string {
 	if !instanceExists(iid) {
 		return ""
@@ -222,14 +222,14 @@ func instanceVersion(iid string) string {
 
 // pinVersion sets the version of an instance, and so creates it when it does not exist.
 func pinVersion(iid, version string) {
-	checkID(iid)
+	checkName(iid)
 	if !instVersionRE.MatchString(version) {
 		fail("bad version %q (expected like v1.65.8 or v1.66.0.6-beta)", version)
 	}
 	if !instanceExists(iid) {
-		for _, other := range instanceIDs() { // two ids can hash to one port
+		for _, other := range instanceNames() { // two names can hash to one port
 			if other != iid && instancePort(other) == instancePort(iid) {
-				fail("%s would use the same port as %s; choose another id", iid, other)
+				fail("%s would use the same port as %s; choose another name", iid, other)
 			}
 		}
 	}
@@ -250,7 +250,7 @@ func instanceJar(iid string) string {
 func resolveJar(iid string) string {
 	version := instanceVersion(iid)
 	if version == "" {
-		fail("no instance %s; to create it: mbp start -i %s", iid, iid)
+		fail("no instance %s; to create it: mbp start -n %s", iid, iid)
 	}
 	j := filepath.Join(HOME, "jars/"+version+".jar")
 	if !exists(j) {

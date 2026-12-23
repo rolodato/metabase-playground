@@ -52,21 +52,21 @@ func atoi0(s string) int {
 // Instance is one row of `mbp ls` and the dashboard. Its JSON keys are the field names, as with `go list -json`,
 // and the same names are what -f templates and the dashboard JS use.
 type Instance struct {
-	ID, Version string
-	PID, Port   int
-	URL         string
-	Healthy     bool
-	Stopping    bool
-	Profiling   bool
-	JaegerURL   string
-	Mitm        bool
-	MitmURL     string
-	MailURL     string
-	SDK         bool
-	SDKURL      string
-	GitRepo     string
-	RSSMB       int    `json:",omitempty"` // only while running, and not on Windows
-	Uptime      string `json:",omitempty"`
+	Name, Version string
+	PID, Port     int
+	URL           string
+	Healthy       bool
+	Stopping      bool
+	Profiling     bool
+	JaegerURL     string
+	Mitm          bool
+	MitmURL       string
+	MailURL       string
+	SDK           bool
+	SDKURL        string
+	GitRepo       string
+	RSSMB         int    `json:",omitempty"` // only while running, and not on Windows
+	Uptime        string `json:",omitempty"`
 }
 
 // Service is one of the shared services in the dashboard and `mbp status`.
@@ -93,7 +93,7 @@ func psInfo(pid int) (rssMB int, uptime string) {
 	return atoi0(f[0]) >> 10, humanEtime(f[1])
 }
 
-func instanceIDs() []string {
+func instanceNames() []string {
 	var ids []string
 	ents, _ := os.ReadDir(filepath.Join(HOME, "instances"))
 	for _, e := range ents {
@@ -106,7 +106,7 @@ func instanceIDs() []string {
 
 func instancesList() []Instance {
 	out := []Instance{}
-	ids := instanceIDs()
+	ids := instanceNames()
 	// One row costs several subprocesses (lsof, ps), so build them concurrently: the dashboard polls this.
 	rows := make([]*Instance, len(ids))
 	var wg sync.WaitGroup
@@ -155,7 +155,7 @@ func instanceRow(iid string) Instance {
 // instanceRowStub is a row built only from pure string/hash work that cannot fail. The fallback when instanceRow does.
 func instanceRowStub(iid, version string) Instance {
 	app := instancePort(iid)
-	return Instance{ID: iid, Version: version, Port: app, URL: instanceURL(iid),
+	return Instance{Name: iid, Version: version, Port: app, URL: instanceURL(iid),
 		GitRepo: filepath.Join(HOME, "git/"+iid+".git")}
 }
 
@@ -254,7 +254,7 @@ func settings() []Setting {
 	secretFile("postgres", "MB_DB_PASS")
 	secretFile("encryption-key", "MB_ENCRYPTION_SECRET_KEY")
 
-	switch { // premiumToken's order; an instance's own is in instances/<id>/premium-token
+	switch { // premiumToken's order; an instance's own is in instances/<name>/premium-token
 	case os.Getenv("MB_PREMIUM_EMBEDDING_TOKEN") != "":
 		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "env", "(hidden)")
 	case exists(premiumFile()):
@@ -305,10 +305,10 @@ func logPath(name string) string {
 	if p, ok := fixed[name]; ok {
 		return p
 	}
-	if strings.HasPrefix(name, "sdk-") && validID(name[4:]) {
+	if strings.HasPrefix(name, "sdk-") && validName(name[4:]) {
 		return filepath.Join(instanceDir(name[4:]), "sdk-playground/sdk.log")
 	}
-	if validID(name) {
+	if validName(name) {
 		return filepath.Join(instanceDir(name), "metabase.log")
 	}
 	return ""

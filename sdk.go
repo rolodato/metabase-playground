@@ -148,7 +148,7 @@ func sdkRunning(iid string) bool {
 	return readPid(sdkPidfile(iid)) != 0 || portInUse(fe)
 }
 
-// sdkStart runs a detached playground for one instance (pid in instances/<id>/sdk.pid, log in
+// sdkStart runs a detached playground for one instance (pid in instances/<name>/sdk.pid, log in
 // sdk.log); no-op if running.
 func sdkStart(iid, version string, doOpen bool) {
 	if sdkRunning(iid) { // recreating/relinking under a live vite deletes its node_modules
@@ -160,7 +160,7 @@ func sdkStart(iid, version string, doOpen bool) {
 	nodeEnsure()
 	sdkDir := filepath.Join(instanceDir(iid), "sdk-playground")
 	if instancePID(iid) == 0 {
-		warnf("metabase-%s is not running; start it with: mbp start -i %s", iid, iid)
+		warnf("metabase-%s is not running; start it with: mbp start -n %s", iid, iid)
 	}
 	sdkPlaygroundPrepare(sdkDir) // may recreate sdkDir, so the node_modules check below comes after it
 	if version == "" && !sdkIsDir(filepath.Join(sdkDir, "node_modules")) {

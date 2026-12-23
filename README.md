@@ -70,7 +70,7 @@ Run the install command again. On Windows, run `mbp down` first.
 
 ### Set up shell completion
 
-`mbp` can complete commands, instance IDs, and versions. Run the line for your shell, then open a new terminal:
+`mbp` can complete commands, instance names, and versions. Run the line for your shell, then open a new terminal:
 
 ```sh
 # fish
@@ -87,15 +87,15 @@ For PowerShell, add `mbp completion powershell | Out-String | Invoke-Expression`
 
 ## Run multiple instances
 
-Every command works on an instance called `default`. To work on another instance, name it with `--id`, or `-i` for short:
+Every command works on an instance called `default`. To work on another instance, pass its name with `--name`, or `-n` for short:
 
 ```sh
-mbp start 65 -i old
-mbp login -i old
-mbp stop -i old
+mbp start 65 -n old
+mbp login -n old
+mbp stop -n old
 ```
 
-You choose the ID, and it's part of the address: `https://old.metabase.localhost`. An ID can have up to 18 lowercase letters, numbers, and hyphens.
+The name is part of the address: `https://old.metabase.localhost`. A name can have up to 18 lowercase letters, numbers, and hyphens.
 
 To run several commands on the same instance, set `MBP_INSTANCE`:
 
@@ -118,7 +118,7 @@ To see which versions you can run, use `mbp versions --all`, or `mbp versions --
 Open-source versions start with `v0` instead of `v1`, and don't need a token:
 
 ```sh
-mbp start v0.66 -i oss
+mbp start v0.66 -n oss
 ```
 
 Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.metabase.localhost` and set up Metabase in your browser.
@@ -159,7 +159,7 @@ These pages ask you to log in to `mbp` first. Run `mbp ui --open`, and you'll be
 mbp sql "SELECT email FROM core_user"
 ```
 
-If you have `psql` installed, you can open a session with `mbp pg psql -d metabase_default`. The name of each application database is `metabase_` and the ID, with underscores in place of hyphens.
+If you have `psql` installed, you can open a session with `mbp pg psql -d metabase_default`. The name of each application database is `metabase_` and the name of the instance, with underscores in place of hyphens.
 
 ## Test Git sync
 
@@ -206,7 +206,7 @@ mbp login alice@example.com
 ### Use a different token for one instance
 
 ```sh
-mbp token YOUR_TOKEN -i old
+mbp token YOUR_TOKEN -n old
 ```
 
 `mbp` uses the token of the instance first, then the `MB_PREMIUM_EMBEDDING_TOKEN` environment variable, then the token you saved for all instances. JARs check tokens with the production store, so staging tokens won't work.
@@ -230,7 +230,7 @@ Some builds of curl, like the one from Nix, ignore the certificates that your sy
 
 ## Commands
 
-Commands that work on an instance use `default`, unless you add `-i ID`.
+Commands that work on an instance use `default`, unless you add `-n NAME`.
 
 | Command                    | What it does                                                                                                                                |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |

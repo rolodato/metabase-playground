@@ -151,8 +151,8 @@ var (
 	DOCKER_REPOS = map[string]string{"ee": "metabase/metabase-enterprise", "oss": "metabase/metabase"}
 
 	TAG_RE = regexp.MustCompile(`^v[01](\.\d+)+(-beta|-rc\d*)?$`) // skips `latest`, `v1.66.x`, `v1.64-lts`
-	// An id is a hostname label. No double hyphen: backupName puts "__" after the database name, where - is _.
-	ID_RE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	// An instance name is a hostname label. No double hyphen: backupName puts "__" after the database name, where - is _.
+	NAME_RE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 	JAEGER_UI = envInt("MBP_JAEGER_PORT", 16686) // Jaeger UI + query API (one shared Jaeger for every instance)
 	OTLP_HTTP = envInt("MBP_OTLP_PORT", 4318)    // OTLP/HTTP receiver Metabase's SDK and the Java agent export to: an otelcol-contrib

@@ -30,7 +30,7 @@ func requirePremiumToken(iid, version string) {
 	if premiumToken(iid) != "" || editionOf(version) == "oss" {
 		return
 	}
-	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> -i %s` for this one, "+
+	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> -n %s` for this one, "+
 		"or MB_PREMIUM_EMBEDDING_TOKEN", iid, iid)
 }
 
@@ -42,7 +42,7 @@ func savePremiumToken(tok, iid string) {
 	}
 	path := premiumFile()
 	if iid != "" {
-		checkID(iid)
+		checkName(iid)
 		path = instancePremiumFile(iid)
 	}
 	must(os.MkdirAll(filepath.Dir(path), 0o700))

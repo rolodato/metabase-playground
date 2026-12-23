@@ -30,7 +30,7 @@ import (
 
 func downAll() {
 	for _, i := range instancesList() {
-		stopInstance(i.ID)
+		stopInstance(i.Name)
 	}
 	mailpitStop()
 	jaegerStop()
@@ -252,7 +252,7 @@ func webSendJSON(w http.ResponseWriter, code int, body any) {
 	webSend(w, code, string(must1(json.Marshal(body))), "application/json")
 }
 
-// webInstanceHost returns the instance id when this request arrived via the
+// webInstanceHost returns the instance name when this request arrived via the
 // *.metabase.localhost catch-all, else ok=false.
 func webInstanceHost(r *http.Request) (string, bool) {
 	host := strings.SplitN(r.Host, ":", 2)[0]
@@ -319,10 +319,10 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 		webServeJWTIdP(w, r)
 		return
 	}
-	if !validID(label) {
+	if !validName(label) {
 		webSend(w, 404, webFmt(ERR_HTML, map[string]string{
 			"title": fmt.Sprintf("No route for %s.%s", label, DOMAIN),
-			"msg":   fmt.Sprintf("An instance id has lowercase letters, digits and single hyphens, at most %d, like 66 or my-test. Some names are reserved.", maxID),
+			"msg":   fmt.Sprintf("An instance name has lowercase letters, digits and single hyphens, at most %d, like 66 or my-test. Some names are reserved.", maxName),
 			"ui":    ui}), "text/html; charset=utf-8")
 		return
 	}
@@ -392,7 +392,7 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 		}
 	}
 	slices.SortFunc(vs, func(a, b string) int { return slices.Compare(versionKey(b), versionKey(a)) })
-	// 66 and 66-2 offer the newest 66 first, any other id the newest release
+	// 66 and 66-2 offer the newest 66 first, any other name the newest release
 	ee := slices.DeleteFunc(slices.Clone(vs), func(v string) bool { return editionOf(v) != "ee" })
 	major, _, _ := strings.Cut(label, "-")
 	selected := or(newestMatch(ee, major), newestMatch(ee, ""))
@@ -435,13 +435,13 @@ func webGET(w http.ResponseWriter, r *http.Request) {
 	case p == "/traces":
 		webTraces(w, "")
 		return
-	case strings.HasPrefix(p, "/traces/") && validID(p[len("/traces/"):]):
+	case strings.HasPrefix(p, "/traces/") && validName(p[len("/traces/"):]):
 		webTraces(w, p[len("/traces/"):])
 		return
-	case strings.HasPrefix(p, "/src/"): // Jaeger link patterns (jaegerEnsure): /src/<id>/<code.file.path>[?L=<line>]
+	case strings.HasPrefix(p, "/src/"): // Jaeger link patterns (jaegerEnsure): /src/<name>/<code.file.path>[?L=<line>]
 		iid, path, _ := strings.Cut(p[len("/src/"):], "/")
 		q := r.URL.Query()
-		if validID(iid) && path != "" {
+		if validName(iid) && path != "" {
 			line, _ := strconv.Atoi(q.Get("L"))
 			unquoted, err := url.PathUnescape(path)
 			if err != nil {

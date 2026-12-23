@@ -2,7 +2,7 @@ package main
 
 // mitm.go — `mbp mitm`: the outbound HTTP(S) requests of the instances, with headers and bodies, in one shared
 // mitmproxy at https://mitm.metabase.localhost. An instance's JVM gets a port of it as its proxy, and a truststore with
-// its CA. mitm.py, which runs in mitmproxy, opens these ports and writes the instance's id on each request.
+// its CA. mitm.py, which runs in mitmproxy, opens these ports and writes the instance's name on each request.
 
 import (
 	_ "embed"
@@ -28,17 +28,17 @@ var (
 // mitmPort is the proxy port of an instance, in the 9000+ range alongside the 4000+ backend ports.
 func mitmPort(iid string) int { return 9000 + instancePort(iid) - 4000 }
 
-// mitmURL is mitmproxy's page filtered on this instance's requests: mitm.py writes the id in the comment.
+// mitmURL is mitmproxy's page filtered on this instance's requests: mitm.py writes the name in the comment.
 func mitmURL(iid string) string {
 	return "https://mitm." + uiHost() + "/#/flows?s=" + url.PathEscape(`~comment "^`+iid+`$"`)
 }
 
-// mitmOn reports whether this instance's requests go through mitmproxy (marker file instances/<id>/mitm).
+// mitmOn reports whether this instance's requests go through mitmproxy (marker file instances/<name>/mitm).
 func mitmOn(iid string) bool { return exists(filepath.Join(instanceDir(iid), "mitm")) }
 
 // setMitm turns it on or off, and restarts the instance if it runs.
 func setMitm(iid string, on bool) {
-	checkID(iid)
+	checkName(iid)
 	m := filepath.Join(instanceDir(iid), "mitm")
 	if on {
 		mkdirAll(instanceDir(iid))

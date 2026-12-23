@@ -1,4 +1,4 @@
-"""mbp's mitmproxy addon (mitm.go starts it): one proxy port for each instance, and the instance's id as the comment of
+"""mbp's mitmproxy addon (mitm.go starts it): one proxy port for each instance, and the instance's name as the comment of
 each of its requests, which the page can filter on. It follows instances.json, so an instance can be added while it runs."""
 
 import asyncio
@@ -12,7 +12,7 @@ CONF = pathlib.Path(__file__).with_name("instances.json")
 
 class Instances:
     text = None
-    ports = {}  # port -> instance id
+    ports = {}  # port -> instance name
 
     def running(self):
         self.task = asyncio.create_task(self.watch())  # kept: asyncio holds only a weak reference to a task

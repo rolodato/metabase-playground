@@ -178,7 +178,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 	stopInstance(iid)
 	logf("Backing up %s to %s", db, backup)
 	pgQuery(fmt.Sprintf(`CREATE DATABASE "%s" TEMPLATE "%s"`, backup, db), "")
-	restore := "to go back: mbp restore -i " + iid
+	restore := "to go back: mbp restore -n " + iid
 
 	if down {
 		logLine := filepath.Join(instanceDir(iid), "migrate-down.log")
@@ -206,7 +206,7 @@ func migrateDown(iid, jar, logfile string) error {
 
 // Backup is a copy of an app DB that upgradeInstance made; its name is the only record of it.
 type Backup struct {
-	ID      string // the instance, which may be removed by now
+	Name    string // the instance, which may be removed by now
 	Version string // what the instance ran when the copy was made
 	Time    time.Time
 	SizeMB  int
@@ -232,7 +232,7 @@ func parseBackup(name string) (b Backup, ok bool) {
 		version += "-" + strings.ReplaceAll(m[3], "_", ".")
 	}
 	t, err := time.ParseInLocation(backupTime, m[4], time.Local)
-	return Backup{ID: strings.ReplaceAll(m[1], "_", "-"), Version: version, Time: t, DB: name},
+	return Backup{Name: strings.ReplaceAll(m[1], "_", "-"), Version: version, Time: t, DB: name},
 		err == nil && instVersionRE.MatchString(version)
 }
 
@@ -241,7 +241,7 @@ func backupsOf(iid string) []Backup {
 	pgEnsure()
 	out := []Backup{}
 	for _, r := range pgQuery("SELECT datname, pg_database_size(oid) / 1048576 FROM pg_database", "") {
-		if b, ok := parseBackup(*r[0]); ok && (iid == "" || b.ID == iid) {
+		if b, ok := parseBackup(*r[0]); ok && (iid == "" || b.Name == iid) {
 			b.SizeMB, _ = strconv.Atoi(*r[1])
 			out = append(out, b)
 		}
@@ -271,7 +271,7 @@ func restoreInstance(iid, which string, yes bool) {
 	bs := backupsOf(iid)
 	i := slices.IndexFunc(bs, func(b Backup) bool { return which == "" || which == b.Version || which == b.DB })
 	if i < 0 {
-		fail("metabase-%s has no backup %s(see: mbp backups -i %s)", iid, strings.TrimLeft(which+" ", " "), iid)
+		fail("metabase-%s has no backup %s(see: mbp backups -n %s)", iid, strings.TrimLeft(which+" ", " "), iid)
 	}
 	b, db := bs[i], instanceDBName(iid)
 	fmt.Printf("metabase-%s: %s -> %s, app DB as of %s\n", iid, or(instanceVersion(iid), "(removed)"), b.Version,

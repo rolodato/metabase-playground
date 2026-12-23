@@ -26,11 +26,11 @@ import (
 
 const rootLong = `mbp — run versioned Metabase instances natively (no Docker).
 
-Commands work on the instance "default"; -i <id> (or MBP_INSTANCE) names another one.
-mbp start creates it when it does not exist. Browse https://<id>.metabase.localhost:
-a stopped instance has a start button, and an unknown id a create page with a version picker.
+Commands work on the instance "default"; -n <name> (or MBP_INSTANCE) names another one.
+mbp start creates it when it does not exist. Browse https://<name>.metabase.localhost:
+a stopped instance has a start button, and an unknown name a create page with a version picker.
 
-Remote-sync is always on, read-write on main, against git/<id>.git.
+Remote-sync is always on, read-write on main, against git/<name>.git.
 
 Runtimes: java (>= %s), caddy, mailpit, jaeger, otelcol(-contrib) and node are taken from
 PATH when present, else downloaded into %s. Postgres %s is always the downloaded
@@ -72,7 +72,7 @@ func selftest() {
 	for _, v := range []string{"v1.66.2", "v1.66.0.6-beta", "v0.50.0-RC1", "v1.50.0-beta.1"} {
 		for _, id := range []string{"66", "66-2", "ticket-65340"} {
 			name := backupName(instanceDBName(id), v, time.Now())
-			if b, ok := parseBackup(name); !ok || b.Version != v || b.ID != id {
+			if b, ok := parseBackup(name); !ok || b.Version != v || b.Name != id {
 				fail("parse_backup(%s) = %+v", name, b)
 			}
 			if _, ok := parseBackup(instanceDBName(id)); ok {
@@ -87,7 +87,7 @@ func selftest() {
 	if got := fileURL("/Users/a/git/66.git"); got != "file:///Users/a/git/66.git" {
 		fail("file_url(unix) = %s", got)
 	}
-	selftestIDs()
+	selftestNames()
 	profile, _, _ := rootCmd().Find([]string{"profile"})
 	if got, _ := profile.ValidArgsFunction(profile, nil, ""); !slices.Equal(got, []string{"on", "off"}) {
 		fail("completion of profile = %v", got)
@@ -199,48 +199,48 @@ func completeBackups(iid string, name func(Backup) string, skip []string) ([]str
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
 
-// idFlag adds -i/--id to c, completed with the instances and their versions.
-func idFlag(c *cobra.Command, iid *string, def, usage string) {
-	c.Flags().StringVarP(iid, "id", "i", def, usage)
-	must(c.RegisterFlagCompletionFunc("id", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+// nameFlag adds -n/--name to c, completed with the instances and their versions.
+func nameFlag(c *cobra.Command, iid *string, def, usage string) {
+	c.Flags().StringVarP(iid, "name", "n", def, usage)
+	must(c.RegisterFlagCompletionFunc("name", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		var ids []string
-		for _, i := range instanceIDs() {
+		for _, i := range instanceNames() {
 			ids = append(ids, i+"\t"+instanceVersion(i))
 		}
 		return ids, cobra.ShellCompDirectiveNoFileComp
 	}))
 }
 
-// anyIDCmd is a command about one instance, which may not exist: the one of -i, else MBP_INSTANCE, else `default`.
-func anyIDCmd(use, short string, args cobra.PositionalArgs, run func(iid string, args []string)) *cobra.Command {
+// anyInstanceCmd is a command about one instance, which may not exist: the one of -n, else MBP_INSTANCE, else `default`.
+func anyInstanceCmd(use, short string, args cobra.PositionalArgs, run func(iid string, args []string)) *cobra.Command {
 	var iid string
-	c := cmd(use, short, args, func(a []string) { checkID(iid); run(iid, a) })
+	c := cmd(use, short, args, func(a []string) { checkName(iid); run(iid, a) })
 	c.Args = func(cc *cobra.Command, a []string) error {
 		if err := args(cc, a); err != nil {
-			return fmt.Errorf("%w; usage: mbp %s [-i <id>]", err, use)
+			return fmt.Errorf("%w; usage: mbp %s [-n <name>]", err, use)
 		}
 		return nil
 	}
 	c.ValidArgsFunction = completeArg
-	idFlag(c, &iid, env("MBP_INSTANCE", "default"), "instance id")
+	nameFlag(c, &iid, env("MBP_INSTANCE", "default"), "instance name")
 	return c
 }
 
-// idCmd is an anyIDCmd that needs the instance to exist. The check belongs here rather than in each command's
-// body, because an unknown id that reaches instanceEnv() and gitRepo() gets state created for it.
-func idCmd(use, short string, args cobra.PositionalArgs, run func(iid string, args []string)) *cobra.Command {
-	return anyIDCmd(use, short, args, func(iid string, a []string) {
+// instanceCmd is an anyInstanceCmd that needs the instance to exist. The check belongs here rather than in each command's
+// body, because an unknown name that reaches instanceEnv() and gitRepo() gets state created for it.
+func instanceCmd(use, short string, args cobra.PositionalArgs, run func(iid string, args []string)) *cobra.Command {
+	return anyInstanceCmd(use, short, args, func(iid string, a []string) {
 		if !instanceExists(iid) {
-			fail("no instance %s; to create it: mbp start -i %s", iid, iid)
+			fail("no instance %s; to create it: mbp start -n %s", iid, iid)
 		}
 		run(iid, a)
 	})
 }
 
-// destroyCmd is an idCmd that asks first, because -i is easy to forget.
+// destroyCmd is an instanceCmd that asks first, because -n is easy to forget.
 func destroyCmd(use, short, loses string, run func(iid string)) *cobra.Command {
 	var yes bool
-	c := idCmd(use, short, cobra.NoArgs, func(iid string, _ []string) {
+	c := instanceCmd(use, short, cobra.NoArgs, func(iid string, _ []string) {
 		if !yes && !confirm(fmt.Sprintf("mbp %s: metabase-%s (%s) loses %s. Continue?", use, iid, instanceVersion(iid), loses)) {
 			fail("aborted")
 		}
@@ -258,7 +258,7 @@ func startCmd(iid string, a []string) {
 		requirePremiumToken(iid, version)
 		pinVersion(iid, version)
 	} else if !matchesVersion(cur, want) { // a different version means migrations: that is upgrade's job
-		fail("%s is on %s; to change it: mbp upgrade %s -i %s; for another instance: mbp start %s -i <new id>", iid, cur, want, iid, want)
+		fail("%s is on %s; to change it: mbp upgrade %s -n %s; for another instance: mbp start %s -n <new name>", iid, cur, want, iid, want)
 	}
 	startInstance(iid, false)
 }
@@ -283,30 +283,30 @@ func rootCmd() *cobra.Command {
 	}
 
 	add("inst",
-		anyIDCmd("start [version]", "start an instance, or create it (at 66, 66.2, v1.66.2; default: the latest release), and wait until it is ready",
+		anyInstanceCmd("start [version]", "start an instance, or create it (at 66, 66.2, v1.66.2; default: the latest release), and wait until it is ready",
 			cobra.MaximumNArgs(1), startCmd),
-		idCmd("stop", "stop an instance (and its SDK playground)", cobra.NoArgs,
+		instanceCmd("stop", "stop an instance (and its SDK playground)", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid) }),
-		idCmd("restart", "stop an instance if it runs, and start it", cobra.NoArgs,
+		instanceCmd("restart", "stop an instance if it runs, and start it", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid); startInstance(iid, false) }),
-		idCmd("pin <version>", "pin an instance to a version, e.g. v1.65.8 (next start)", cobra.ExactArgs(1),
+		instanceCmd("pin <version>", "pin an instance to a version, e.g. v1.65.8 (next start)", cobra.ExactArgs(1),
 			func(iid string, a []string) {
 				pinVersion(iid, resolveVersion(inEdition(a[0], editionOf(instanceVersion(iid)))))
 			}),
 		destroyCmd("reset", "drop + recreate the instance's app DB, restart it", "its app DB",
 			func(iid string) { resetInstance(iid, false) }),
-		destroyCmd("rm", "stop, drop its app DB, delete instances/<id> and git/<id>.git", "its app DB, config, logs and git repo", removeInstance),
-		idCmd("profile [on|off]", "OpenTelemetry tracing into the shared Jaeger (restarts the instance)",
+		destroyCmd("rm", "stop, drop its app DB, delete instances/<name> and git/<name>.git", "its app DB, config, logs and git repo", removeInstance),
+		instanceCmd("profile [on|off]", "OpenTelemetry tracing into the shared Jaeger (restarts the instance)",
 			cobra.MaximumNArgs(1), func(iid string, a []string) { profileCmd(iid, arg(a, 0)) }),
-		idCmd("mitm [on|off]", "show the instance's outbound HTTP requests at https://mitm.metabase.localhost (restarts the instance)",
+		instanceCmd("mitm [on|off]", "show the instance's outbound HTTP requests at https://mitm.metabase.localhost (restarts the instance)",
 			cobra.MaximumNArgs(1), func(iid string, a []string) { mitmCmd(iid, arg(a, 0)) }),
-		idCmd("env", "print the env vars the instance (would) start with, uncensored: env (mbp env) <cmd>",
+		instanceCmd("env", "print the env vars the instance (would) start with, uncensored: env (mbp env) <cmd>",
 			cobra.NoArgs, func(iid string, _ []string) { fmt.Print(envLines(instanceEnv(iid))) }),
-		idCmd("sql <statement>", "run one statement on the instance's app DB, tab-separated rows on stdout",
+		instanceCmd("sql <statement>", "run one statement on the instance's app DB, tab-separated rows on stdout",
 			cobra.MinimumNArgs(1), sqlCmd),
-		idCmd("export [path]", "serialization export", cobra.MaximumNArgs(1),
+		instanceCmd("export [path]", "serialization export", cobra.MaximumNArgs(1),
 			func(iid string, a []string) { doExport(iid, arg(a, 0)) }),
-		idCmd("import [path]", "serialization import", cobra.MaximumNArgs(1),
+		instanceCmd("import [path]", "serialization import", cobra.MaximumNArgs(1),
 			func(iid string, a []string) { doImport(iid, or(arg(a, 0), ".")) }),
 		execCmd(), sdkCmd(), upgradeCmd(), restoreCmd(), backupsCmd(), tracesCmd(), loginCmd(),
 	)
@@ -357,7 +357,7 @@ func uiCmd() *cobra.Command {
 
 func execCmd() *cobra.Command {
 	var jar string
-	c := idCmd("exec [args...]", "run `java -jar <jar> <args>` with the instance's DB env, e.g. mbp exec migrate print",
+	c := instanceCmd("exec [args...]", "run `java -jar <jar> <args>` with the instance's DB env, e.g. mbp exec migrate print",
 		cobra.ArbitraryArgs, func(iid string, a []string) {
 			if jar != "" {
 				jar = filepath.Join(HOME, "jars/"+downloadJar(jar)+".jar")
@@ -371,22 +371,22 @@ func execCmd() *cobra.Command {
 
 func upgradeCmd() *cobra.Command {
 	var dryRun, yes bool
-	c := idCmd("upgrade <version>", "change an instance's version (up or down), showing the migrations first",
+	c := instanceCmd("upgrade <version>", "change an instance's version (up or down), showing the migrations first",
 		cobra.ExactArgs(1), func(iid string, a []string) {
 			upgradeInstance(iid, resolveVersion(inEdition(a[0], editionOf(instanceVersion(iid)))), dryRun, yes)
 		})
 	c.Long = c.Short + ".\n\nThe target jar's own Liquibase lists what it will run at start and which changelog rows it " +
 		"does not know. A downgrade runs the current jar's `migrate down` until it knows them all. The app DB is " +
-		"copied to metabase_<id>__<old version>__<time> first."
-	c.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "show the plan, change nothing")
+		"copied to metabase_<name>__<old version>__<time> first."
+	c.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan, change nothing")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
 	return c
 }
 
 func restoreCmd() *cobra.Command {
 	var yes bool
-	// any id: the backups of a removed instance outlive it
-	c := anyIDCmd("restore [version]", "undo an upgrade: put back the app DB copy it made, and the version it was on",
+	// any name: the backups of a removed instance outlive it
+	c := anyInstanceCmd("restore [version]", "undo an upgrade: put back the app DB copy it made, and the version it was on",
 		cobra.MaximumNArgs(1), func(iid string, a []string) { restoreInstance(iid, arg(a, 0), yes) })
 	c.Long = c.Short + ".\n\nTakes the newest copy, or the newest one of [version] (a name from `mbp backups` " +
 		"works too).\nThe current app DB is dropped and the copy takes its place, so running it again goes one upgrade further back."
@@ -394,7 +394,7 @@ func restoreCmd() *cobra.Command {
 		if len(a) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		return completeBackups(must1(cc.Flags().GetString("id")), func(b Backup) string { return b.Version }, nil)
+		return completeBackups(must1(cc.Flags().GetString("name")), func(b Backup) string { return b.Version }, nil)
 	}
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
 	return c
@@ -402,19 +402,19 @@ func restoreCmd() *cobra.Command {
 
 func loginCmd() *cobra.Command {
 	var url string
-	c := anyIDCmd("login [email]", "open a JWT login for an instance, as admin@example.com unless told otherwise",
+	c := anyInstanceCmd("login [email]", "open a JWT login for an instance, as admin@example.com unless told otherwise",
 		cobra.MaximumNArgs(1), func(iid string, a []string) {
 			email := or(arg(a, 0), "admin@example.com")
 			if !strings.Contains(email, "@") {
-				fail("%q is not an email; the instance is a flag: -i <id>", email)
+				fail("%q is not an email; the instance is a flag: -n <name>", email)
 			}
 			if url == "" && !instanceExists(iid) {
-				fail("no instance %s; to create it: mbp start -i %s", iid, iid)
+				fail("no instance %s; to create it: mbp start -n %s", iid, iid)
 			}
 			login(or(url, instanceURL(iid)), email)
 		})
 	c.Flags().StringVar(&url, "url", "", "log in to the Metabase at this URL instead")
-	c.MarkFlagsMutuallyExclusive("id", "url")
+	c.MarkFlagsMutuallyExclusive("name", "url")
 	return c
 }
 
@@ -423,10 +423,10 @@ func backupsCmd() *cobra.Command {
 	c := cmd("backups", "list the app DB copies upgrade made, newest first; `backups rm` deletes them",
 		cobra.NoArgs, func([]string) {
 			cliOut(backupsOf(iid), func(b Backup) []string {
-				return []string{b.ID, b.Version, b.Time.Format("2006-01-02 15:04:05"), fmt.Sprintf("%d MB", b.SizeMB), b.DB}
+				return []string{b.Name, b.Version, b.Time.Format("2006-01-02 15:04:05"), fmt.Sprintf("%d MB", b.SizeMB), b.DB}
 			})
 		})
-	idFlag(c, &iid, "", "only the backups of this instance")
+	nameFlag(c, &iid, "", "only the backups of this instance")
 	rm := cmd("rm <name>...", "delete backups, by the name in the last column of `mbp backups`", cobra.MinimumNArgs(1), removeBackups)
 	rm.ValidArgsFunction = func(_ *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return completeBackups("", func(b Backup) string { return b.DB }, a)
@@ -450,7 +450,7 @@ func tracesCmd() *cobra.Command {
 
 func sdkCmd() *cobra.Command {
 	var version string
-	c := idCmd("sdk [stop]", "an embedding SDK example app (detached) at https://sdk-<id>.metabase.localhost",
+	c := instanceCmd("sdk [stop]", "an embedding SDK example app (detached) at https://sdk-<name>.metabase.localhost",
 		cobra.MaximumNArgs(1), func(iid string, a []string) {
 			switch arg(a, 0) {
 			case "stop":
@@ -458,7 +458,7 @@ func sdkCmd() *cobra.Command {
 			case "":
 				sdkStart(iid, version, true)
 			default:
-				fail("usage: mbp sdk [stop] [-i <id>]")
+				fail("usage: mbp sdk [stop] [-n <name>]")
 			}
 		})
 	c.Long = c.Short + ".\n\nMBP_SDK_PLAYGROUND=<dir> uses your own playground (symlinked, hot-reloads) " +
@@ -514,7 +514,7 @@ func tokenCmd() *cobra.Command {
 	var iid string
 	c := cmd("token <token>", "save the premium token that EE instances start with (applied on next start)", cobra.ExactArgs(1),
 		func(a []string) { savePremiumToken(a[0], iid) })
-	idFlag(c, &iid, "", "only for this instance; its token wins over the one for all")
+	nameFlag(c, &iid, "", "only for this instance; its token wins over the one for all")
 	return c
 }
 
@@ -531,7 +531,7 @@ func instanceState(i Instance) string {
 }
 
 func listInstances([]string) {
-	cliOut(instancesList(), func(i Instance) []string { return []string{i.ID, i.Version, instanceState(i)} })
+	cliOut(instancesList(), func(i Instance) []string { return []string{i.Name, i.Version, instanceState(i)} })
 }
 
 // versionsCmd lists downloaded jars, or with --all every published version (downloaded ones keep their size).
@@ -657,7 +657,7 @@ func profileCmd(iid, onOff string) {
 			fmt.Println("tracing off")
 		}
 	default:
-		fail("usage: mbp profile [on|off] [-i <id>]")
+		fail("usage: mbp profile [on|off] [-n <name>]")
 	}
 }
 
@@ -668,7 +668,7 @@ func mitmCmd(iid, onOff string) {
 	case "":
 		fmt.Println(map[bool]string{true: "on — " + mitmURL(iid), false: "off"}[mitmOn(iid)])
 	default:
-		fail("usage: mbp mitm [on|off] [-i <id>]")
+		fail("usage: mbp mitm [on|off] [-n <name>]")
 	}
 }
 
@@ -700,19 +700,19 @@ func main() {
 	}
 }
 
-// selftestIDs checks which ids are allowed, that two instances never share a port, and what a version prefix means.
-func selftestIDs() {
+// selftestNames checks which names are allowed, that two instances never share a port, and what a version prefix means.
+func selftestNames() {
 	for _, id := range []string{"default", "66", "66-2", "ticket-65340", "sdk"} {
-		if !validID(id) {
-			fail("valid_id refused %q", id)
+		if !validName(id) {
+			fail("valid_name refused %q", id)
 		}
 	}
-	for _, id := range []string{"", "-a", "a-", "a--b", "A", "a.b", "a_b", "../x", "jwt", "mitm", "ui", "sdk-66", "api-66", strings.Repeat("a", maxID+1)} {
-		if validID(id) {
-			fail("valid_id took %q", id)
+	for _, id := range []string{"", "-a", "a-", "a--b", "A", "a.b", "a_b", "../x", "jwt", "mitm", "ui", "sdk-66", "api-66", strings.Repeat("a", maxName+1)} {
+		if validName(id) {
+			fail("valid_name took %q", id)
 		}
 	}
-	if n := len(backupName(instanceDBName(strings.Repeat("a", maxID)), "v1.66.10.16-beta", time.Now())); n > 63 {
+	if n := len(backupName(instanceDBName(strings.Repeat("a", maxName)), "v1.66.10.16-beta", time.Now())); n > 63 {
 		fail("a backup name can have %d bytes", n)
 	}
 	vs := []string{"v1.65.8", "v1.65.10", "v1.66.2", "v1.66.2.2", "v1.67.0-beta"}
@@ -726,12 +726,12 @@ func selftestIDs() {
 	}
 	home := HOME
 	defer func() { HOME = home }()
-	HOME = must1(os.MkdirTemp("", "mbp-ids"))
+	HOME = must1(os.MkdirTemp("", "mbp-names"))
 	defer os.RemoveAll(HOME)
 	mkdirAll(instanceDir("old"))
 	writeFile(filepath.Join(instanceDir("old"), "version"), "v1.66.2\n")
 	if instanceMajor("old") != 66 {
-		fail("instance_major comes from the id")
+		fail("instance_major comes from the name")
 	}
 	n := 0
 	for instancePort(strconv.Itoa(n)) != instancePort("old") {

@@ -1,4 +1,4 @@
-// traces.go — /traces/<id>: ways into Jaeger. It lists what the newest traces of an instance contain (databases, tags,
+// traces.go — /traces/<name>: ways into Jaeger. It lists what the newest traces of an instance contain (databases, tags,
 // operations), each as a link to a Jaeger search; the traces themselves are Jaeger's to show. It relies only on
 // OpenTelemetry fields (scope, parent, db.*), so every Metabase word on the page comes from the data.
 
@@ -226,7 +226,7 @@ func jaegerSpans(iid string, from, to time.Time) ([]span, error) {
 	return spans, err
 }
 
-// webTraces serves /traces/<id>, and /traces (Jaeger's menu link, which knows no instance) as the first one with traces.
+// webTraces serves /traces/<name>, and /traces (Jaeger's menu link, which knows no instance) as the first one with traces.
 func webTraces(w http.ResponseWriter, iid string) {
 	var svcs struct{ Services []string }
 	page := tracesPage{ID: iid}

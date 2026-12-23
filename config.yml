@@ -75,7 +75,7 @@ config:
     embedding-app-origins-interactive: "https://full-app-embed.{{ env MBP_HOST }}"
     # the SDK playground of this instance (`mbp sdk`)
     embedding-app-origins-sdk: "https://sdk-{{ env MBP_ID }}.{{ env MBP_HOST }}"
-    # Git remote-sync against a local bare repo, ~/.metabase-playground/git/<id>.git,
+    # Git remote-sync against a local bare repo, ~/.metabase-playground/git/<name>.git,
     # created by `mbp` on start (MBP_GIT_URL is its file:// URL). Metabase clones
     # it through JGit's local transport: no server, no token. Config-file values
     # land in the app DB, so they can still be changed from Admin > Git at runtime;
