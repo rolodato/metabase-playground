@@ -1,28 +1,25 @@
 #!/bin/sh
-# End-to-end test: install mbp on an empty box, start an instance, log in through Caddy + JWT SSO,
-# run a query on Postgres, stop everything.
+# End-to-end test: install mbp on an empty box, start an OSS instance, set it up through Caddy,
+# run a query on Postgres, stop everything. OSS, so it needs no premium token; it does not test config.yml and SSO.
 #
 #	./e2e.sh [version]          in a new Linux container (Debian + Go + git + xz); needs Docker
 #	./e2e.sh --here [version]   on this machine: CI on Windows (Git Bash). All state is in a temp dir,
 #	                            but the ports are mbp's own, so it refuses to run next to a running mbp
-# MB_PREMIUM_EMBEDDING_TOKEN must hold a premium token (config.yml and SSO need one).
 #	E2E_CACHE= ./e2e.sh         nothing cached: every download is part of the test
 #
 # Only downloads (jars, runtimes, Go modules and build cache) survive between container runs, in the
 # docker volume (or directory) $E2E_CACHE; --here keeps jars and runtimes in $E2E_DOWNLOADS, if set. The container publishes no port, so it can run next to the host's mbp.
 set -eu
-: "${MB_PREMIUM_EMBEDDING_TOKEN:?a premium token of the production store}"
-export MB_PREMIUM_EMBEDDING_TOKEN
 src=$(cd "$(dirname "$0")" && pwd)
 here=
 [ "${1-}" != --here ] || { here=1; shift; }
-version=${1:-v1.66.2}
+version=${1:-v0.66.2}
 
 if [ -z "$here" ]; then
 	cache=${E2E_CACHE-mbp-e2e-cache}
 	# an empty $cache makes "/cache" an anonymous volume, which --rm deletes.
 	# Postgres refuses to run as root, hence the user; mbp unpacks it with `tar -xJ`, which needs xz.
-	exec docker run --rm --init -e MB_PREMIUM_EMBEDDING_TOKEN -v "$src:/src:ro" -v "${cache:+$cache:}/cache" golang:1.27-trixie sh -euc '
+	exec docker run --rm --init -v "$src:/src:ro" -v "${cache:+$cache:}/cache" golang:1.27-trixie sh -euc '
 		{ apt-get update && apt-get install -y --no-install-recommends xz-utils; } >/tmp/apt.log 2>&1 || { cat /tmp/apt.log; exit 1; }
 		useradd -m dev
 		mkdir -p /cache/jars /cache/bin
@@ -80,18 +77,21 @@ else
 fi
 
 mbp start "$version"
-login=$(mbp login) # stdout is only the login URL
+base=$(mbp ls -f '{{.URL}}') # with the port, when 443 is not available
 
 # curl resolves *.localhost to loopback itself; trusting only Caddy's root checks its TLS too.
 # --ssl-no-revoke: Windows' Schannel wants a revocation list, which a local CA has not.
 web() { curl -fsS --max-time 60 --ssl-no-revoke --cacert "$XDG_DATA_HOME/caddy/pki/authorities/local/root.crt" -b "$tmp/cookies" -c "$tmp/cookies" "$@"; }
 expect() { case $2 in *"$1"*) echo "ok: $3" ;; *) echo "not ok: $3: $2"; exit 1 ;; esac; }
-base=${login%%/auth/*} # with the port, when 443 is not available
+json() { web -H 'Content-Type: application/json' "$@"; }
 
-web -o /dev/null "$login"
-expect '"email":"admin@example.com"' "$(web "$base/api/user/current")" "SSO login (premium token, config.yml, Caddy)"
+setup=$(web "$base/api/session/properties" | grep -o '"setup-token":"[^"]*"' | cut -d'"' -f4)
+json -o /dev/null "$base/api/setup" -d "{\"token\":\"$setup\",\"prefs\":{\"site_name\":\"e2e\"},
+	\"user\":{\"first_name\":\"Admin\",\"last_name\":\"E2E\",\"email\":\"admin@example.com\",\"password\":\"$(cat "$state/secrets/password")\"}}"
+expect '"email":"admin@example.com"' "$(web "$base/api/user/current")" "setup and session cookie (Caddy)"
 expect "\"tag\":\"$version\"" "$(web "$base/api/session/properties")" "runs $version"
-db=$(web "$base/api/database" | grep -o '"id":[0-9]*' | head -n 1 | cut -d: -f2)
-expect '"rows":[[42]]' "$(web -H 'Content-Type: application/json' "$base/api/dataset" \
+db=$(json "$base/api/database" -d "{\"name\":\"e2e\",\"engine\":\"postgres\",\"details\":{\"host\":\"localhost\",\"port\":5432,
+	\"dbname\":\"postgres\",\"user\":\"metabase\",\"password\":\"$(cat "$state/secrets/postgres")\"}}" | grep -o '"id":[0-9]*' | head -n 1 | cut -d: -f2)
+expect '"rows":[[42]]' "$(json "$base/api/dataset" \
 	-d "{\"database\":$db,\"type\":\"native\",\"native\":{\"query\":\"SELECT 42\"}}")" "query on Postgres"
 expect "\"$id\"" "$(web -H "Authorization: Bearer $(cat "$state/secrets/token")" "https://${base#"https://$id."}/api/state")" "dashboard API lists the instance"

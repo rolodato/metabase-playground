@@ -343,10 +343,10 @@ go vet ./...
 mbp selftest
 ```
 
-The end-to-end test starts a real Metabase in a container. You'll need Docker and a token:
+The end-to-end test starts a real Metabase in a container. You'll need Docker:
 
 ```sh
-MB_PREMIUM_EMBEDDING_TOKEN=YOUR_TOKEN ./e2e.sh
+./e2e.sh
 ```
 
 ### Release a new version
@@ -357,5 +357,3 @@ Push a version tag. CI runs the tests, including the end-to-end test, then publi
 git tag v0.1.0
 git push origin v0.1.0
 ```
-
-The end-to-end test reads the token from the `MB_PREMIUM_EMBEDDING_TOKEN` secret of the GitHub repo.

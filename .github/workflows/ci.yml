@@ -43,8 +43,6 @@ jobs:
           key: e2e-${{ runner.os }}-${{ hashFiles('core.go', 'e2e.sh') }}
       - name: e2e
         if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-        env:
-          MB_PREMIUM_EMBEDDING_TOKEN: ${{ secrets.MB_PREMIUM_EMBEDDING_TOKEN }}
         run: | # Linux: in a clean container
           export E2E_CACHE="$HOME/e2e-cache" E2E_DOWNLOADS="$HOME/e2e-cache"
           ./e2e.sh ${{ runner.os == 'Windows' && '--here' || '' }}
