@@ -103,7 +103,11 @@ func setProfiling(iid string, on bool) {
 	if on {
 		state = "on"
 	}
-	logf("metabase-%s tracing %s (takes effect on next start)", iid, state)
+	logf("metabase-%s tracing %s", iid, state)
+	if instancePID(iid) != 0 {
+		stopInstance(iid)
+		startInstance(iid, false)
+	}
 }
 
 // otelArgs are the JVM args to attach the OpenTelemetry Java agent, exporting to the shared Jaeger. Empty when

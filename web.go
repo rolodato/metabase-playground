@@ -512,14 +512,8 @@ func webPOST(w http.ResponseWriter, r *http.Request) {
 				}
 			})
 		},
-		"profile": func() *webJobRec {
-			return webJob("profile "+arg, func() {
-				setProfiling(arg, !profiling(arg))
-				stopInstance(arg)
-				startInstance(arg, false)
-			})
-		},
-		"mitm": func() *webJobRec { return webJob("mitm "+arg, func() { setMitm(arg, !mitmOn(arg)) }) },
+		"profile": func() *webJobRec { return webJob("profile "+arg, func() { setProfiling(arg, !profiling(arg)) }) },
+		"mitm":    func() *webJobRec { return webJob("mitm "+arg, func() { setMitm(arg, !mitmOn(arg)) }) },
 	}
 	act, ok := actions[cmd]
 	if !ok {

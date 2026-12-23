@@ -24,22 +24,28 @@ import (
 // Command help lives on the commands themselves (cobra generates `mbp help`, every
 // `-h`, and `mbp completion <shell>`); only the prose cobra cannot derive is here.
 
-const rootLong = `mbp — run versioned Metabase instances natively (no Docker).
+var rootLong = `Deploy, manage, and inspect Metabase instances on your machine, without Docker.
 
-Commands work on the instance "default"; -n <name> (or MBP_INSTANCE) names another one.
-mbp start creates it when it does not exist. Browse https://<name>.mbp.localhost:
-a stopped instance has a start button, and an unknown name a create page with a version picker.
+Commands work on the instance called "default". To work on another one, add -n NAME,
+or set MBP_INSTANCE. mbp start creates the instance if it doesn't exist.
 
-Remote-sync is always on, read-write on main, against git/<name>.git.
+Each instance has its own address, https://NAME.` + DOMAIN + `, version, application
+database, and Git repo for remote sync. The dashboard is at https://` + DOMAIN + `.
 
-Runtimes: java (>= %s), caddy, mailpit, jaeger, otelcol(-contrib) and node are taken from
-PATH when present, else downloaded into %s. Postgres %s is always the downloaded
-one (its data dir is bound to that major); so are the OpenTelemetry agent jar and mitmproxy. Override
-any of them with MBP_JAVA / MBP_CADDY / MBP_MAILPIT / MBP_JAEGER / MBP_OTELCOL /
-MBP_NODE / MBP_MITM / MBP_OTEL (a binary or jar) or MBP_PG (a bin dir). Jaeger UI/OTLP ports:
-MBP_JAEGER_PORT (%d) / MBP_OTLP_PORT (%d).
+A version is a major version (66), the start of one (66.2), or an exact release (v1.66.2).
+v1 is Metabase Enterprise, which needs a token (mbp token). v0 is Metabase OSS.
 
-State dir: %s`
+mbp downloads what it needs: Java %s or newer, Caddy, Mailpit, Jaeger, and Node.js if they
+aren't on your PATH, and always its own PostgreSQL and mitmproxy. For ports, paths, and
+the variables that change them, run mbp status.
+
+Files: %s`
+
+const rootExample = `  mbp token YOUR_TOKEN     # once, for Enterprise versions
+  mbp start                # create and start "default", on the latest release
+  mbp login                # open it in the browser, logged in as an admin
+  mbp start 65 -n old      # a second instance, on Metabase 65
+  mbp down                 # stop everything; your data stays`
 
 func selftest() {
 	// expected values from `printf %s <s> | cksum`; baked in so the selftest needs no cksum(1)
@@ -88,6 +94,7 @@ func selftest() {
 		fail("file_url(unix) = %s", got)
 	}
 	selftestNames()
+	selftestExamples()
 	profile, _, _ := rootCmd().Find([]string{"profile"})
 	if got, _ := profile.ValidArgsFunction(profile, nil, ""); !slices.Equal(got, []string{"on", "off"}) {
 		fail("completion of profile = %v", got)
@@ -169,6 +176,15 @@ func cmd(use, short string, args cobra.PositionalArgs, run func(args []string)) 
 		Run: func(_ *cobra.Command, a []string) { run(a) }}
 }
 
+// doc adds what a command's one-line description leaves out. Each example is checked by selftestExamples.
+func doc(c *cobra.Command, long, example string) *cobra.Command {
+	if long != "" {
+		c.Long = c.Short + ".\n\n" + long
+	}
+	c.Example = example
+	return c
+}
+
 // completeArg completes the args from what the command's Use says they are.
 func completeArg(c *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
 	var out []string
@@ -222,7 +238,7 @@ func anyInstanceCmd(use, short string, args cobra.PositionalArgs, run func(iid s
 		return nil
 	}
 	c.ValidArgsFunction = completeArg
-	nameFlag(c, &iid, env("MBP_INSTANCE", "default"), "instance name")
+	nameFlag(c, &iid, env("MBP_INSTANCE", "default"), "instance to use; MBP_INSTANCE changes the default")
 	return c
 }
 
@@ -246,7 +262,7 @@ func destroyCmd(use, short, loses string, run func(iid string)) *cobra.Command {
 		}
 		run(iid)
 	})
-	c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask first")
 	return c
 }
 
@@ -264,70 +280,90 @@ func startCmd(iid string, a []string) {
 }
 
 func rootCmd() *cobra.Command {
-	root := &cobra.Command{Use: "mbp", Short: "run versioned Metabase instances natively (no Docker)",
-		Long:          fmt.Sprintf(rootLong, TOOL_VERSIONS["java"], BIN, TOOL_VERSIONS["pg"], JAEGER_UI, OTLP_HTTP, HOME),
+	cobra.EnableCommandSorting = false // the order below: the most used first
+	root := &cobra.Command{Use: "mbp", Short: "Deploy, manage, and inspect Metabase instances on your machine",
+		Long: fmt.Sprintf(rootLong, TOOL_VERSIONS["java"], HOME), Example: rootExample,
 		SilenceErrors: true, SilenceUsage: true}
-	root.PersistentFlags().BoolVar(&cliJSON, "json", false, "print listings as JSON instead of columns")
-	root.PersistentFlags().StringVarP(&cliFormat, "format", "f", "", "print each row of a listing through this Go template, e.g. '{{.version}} {{.size}}'")
+	root.PersistentFlags().BoolVar(&cliJSON, "json", false, "print lists as JSON")
+	root.PersistentFlags().StringVarP(&cliFormat, "format", "f", "", "print each row of a list with this Go template, like '{{.Version}}'; --json shows the fields")
 	root.MarkFlagsMutuallyExclusive("json", "format")
 	root.PersistentPreRun = func(*cobra.Command, []string) { mkdirAll(HOME) }
-	root.AddGroup(&cobra.Group{ID: "inst", Title: "Instance commands:"},
-		&cobra.Group{ID: "jars", Title: "Jar commands:"},
-		&cobra.Group{ID: "infra", Title: "Lifecycle / infra commands:"})
 
-	add := func(group string, cs ...*cobra.Command) {
+	add := func(id, title string, cs ...*cobra.Command) {
+		root.AddGroup(&cobra.Group{ID: id, Title: title})
 		for _, c := range cs {
-			c.GroupID = group
+			c.GroupID = id
 			root.AddCommand(c)
 		}
 	}
 
-	add("inst",
-		anyInstanceCmd("start [version]", "start an instance, or create it (at 66, 66.2, v1.66.2; default: the latest release), and wait until it is ready",
-			cobra.MaximumNArgs(1), startCmd),
-		instanceCmd("stop", "stop an instance (and its SDK playground)", cobra.NoArgs,
+	add("inst", "Run instances:",
+		doc(anyInstanceCmd("start [version]", "Start an instance, or create it", cobra.MaximumNArgs(1), startCmd),
+			"Without a version, a new instance gets the latest release. Returns when Metabase is ready.\n"+
+				"To change the version of an existing instance, use mbp upgrade.\n\n"+
+				"A name can have up to "+strconv.Itoa(maxName)+" lowercase letters, numbers, and hyphens.",
+			"  mbp start                    # the latest release\n  mbp start 65 -n old          # the latest 65\n"+
+				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start v0.66 -n oss       # Metabase OSS, no token needed"),
+		instanceCmd("stop", "Stop an instance and its SDK app", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid) }),
-		instanceCmd("restart", "stop an instance if it runs, and start it", cobra.NoArgs,
+		instanceCmd("restart", "Restart an instance, for example to apply its config file", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid); startInstance(iid, false) }),
-		instanceCmd("pin <version>", "pin an instance to a version, e.g. v1.65.8 (next start)", cobra.ExactArgs(1),
+		loginCmd(),
+		doc(cmd("ls", "List your instances", cobra.NoArgs, listInstances), "",
+			"  mbp ls\n  mbp ls --json\n  mbp ls -f {{.URL}}"),
+		upgradeCmd(), restoreCmd(), backupsCmd(),
+		doc(instanceCmd("pin <version>", "Set the version for the next start, without a backup", cobra.ExactArgs(1),
 			func(iid string, a []string) {
 				pinVersion(iid, resolveVersion(inEdition(a[0], editionOf(instanceVersion(iid)))))
-			}),
-		destroyCmd("reset", "drop + recreate the instance's app DB, restart it", "its app DB",
+			}), "Metabase migrates the application database when it starts on a newer version, and may refuse to start on an\n"+
+			"older one. mbp upgrade shows the migrations first, and makes a backup.", ""),
+		destroyCmd("reset", "Delete the application database of an instance, and start fresh", "its app DB",
 			func(iid string) { resetInstance(iid, false) }),
-		destroyCmd("rm", "stop, drop its app DB, delete instances/<name> and git/<name>.git", "its app DB, config, logs and git repo", removeInstance),
-		instanceCmd("profile [on|off]", "OpenTelemetry tracing into the shared Jaeger (restarts the instance)",
-			cobra.MaximumNArgs(1), func(iid string, a []string) { profileCmd(iid, arg(a, 0)) }),
-		instanceCmd("mitm [on|off]", "show the instance's outbound HTTP requests at https://mitm.mbp.localhost (restarts the instance)",
+		doc(destroyCmd("rm", "Delete an instance: its database, config, logs, and Git repo", "its app DB, config, logs and git repo", removeInstance),
+			"Its backups stay. To delete those too, use mbp backups rm.", "  mbp rm -n old"),
+	)
+	add("test", "Inspect and test:",
+		doc(instanceCmd("sql <statement>", "Run a SQL statement on the application database",
+			cobra.MinimumNArgs(1), sqlCmd), "Prints the rows with tabs between the columns.",
+			"  mbp sql \"SELECT email FROM core_user\""),
+		doc(instanceCmd("mitm [on|off]", "Capture the HTTP requests that Metabase makes",
 			cobra.MaximumNArgs(1), func(iid string, a []string) { mitmCmd(iid, arg(a, 0)) }),
-		instanceCmd("env", "print the env vars the instance (would) start with, uncensored: env (mbp env) <cmd>",
-			cobra.NoArgs, func(iid string, _ []string) { fmt.Print(envLines(instanceEnv(iid))) }),
-		instanceCmd("sql <statement>", "run one statement on the instance's app DB, tab-separated rows on stdout",
-			cobra.MinimumNArgs(1), sqlCmd),
-		instanceCmd("export [path]", "serialization export", cobra.MaximumNArgs(1),
+			"See them, with their headers and bodies, at https://mitm."+DOMAIN+". Turning it on or off restarts the\n"+
+				"instance if it's running. Without on or off, shows whether it's on.",
+			"  mbp mitm on\n  mbp mitm off"),
+		doc(instanceCmd("profile [on|off]", "Trace API requests, background jobs, and their SQL",
+			cobra.MaximumNArgs(1), func(iid string, a []string) { profileCmd(iid, arg(a, 0)) }),
+			"See the traces at https://"+DOMAIN+"/traces, or in Jaeger at https://jaeger."+DOMAIN+". Turning tracing on or\n"+
+				"off restarts the instance if it's running. Without on or off, shows whether it's on.",
+			"  mbp profile on\n  mbp profile off"),
+		tracesCmd(), sdkCmd(),
+		doc(instanceCmd("export [path]", "Export content to a folder, with serialization", cobra.MaximumNArgs(1),
 			func(iid string, a []string) { doExport(iid, arg(a, 0)) }),
-		instanceCmd("import [path]", "serialization import", cobra.MaximumNArgs(1),
+			"The instance must be running. Without a path, creates mbexport-NAME-TIME in the current folder.",
+			"  mbp export ./content -n old\n  mbp import ./content"),
+		doc(instanceCmd("import [path]", "Import content from a folder, with serialization", cobra.MaximumNArgs(1),
 			func(iid string, a []string) { doImport(iid, or(arg(a, 0), ".")) }),
-		execCmd(), sdkCmd(), upgradeCmd(), restoreCmd(), backupsCmd(), tracesCmd(), loginCmd(),
+			"The instance must be running. Without a path, imports the current folder.",
+			"  mbp export ./content -n old\n  mbp import ./content"),
+		doc(instanceCmd("env", "Print the environment variables of an instance, including its secrets",
+			cobra.NoArgs, func(iid string, _ []string) { fmt.Print(envLines(instanceEnv(iid))) }),
+			"One NAME=value per line, to run another program with them.",
+			"  env (mbp env) COMMAND      # fish\n  env $(mbp env) COMMAND     # bash, zsh"),
+		execCmd(),
 	)
-	add("jars", downloadCmd(), jarCmd(),
-		versionsCmd(),
-	)
-	add("infra",
-		cmd("status", "the infrastructure on one screen: services, jars, every setting and where it comes from",
-			cobra.NoArgs, doStatus),
-		cmd("ls", "list instances + state", cobra.NoArgs, listInstances),
-		cmd("down", "stop all instances + pg + mailpit + jaeger + mitm + ui + caddy", cobra.NoArgs,
-			func([]string) { downAll() }),
-		uiCmd(),
-		cmd("serve", "run the web UI in the foreground", cobra.NoArgs, func([]string) { serve() }),
+	add("jars", "Metabase versions:", versionsCmd(), downloadCmd(), jarCmd())
+	add("infra", "Manage mbp:",
+		tokenCmd(), uiCmd(),
+		cmd("status", "Show the services, the downloaded JARs, and every setting", cobra.NoArgs, doStatus),
+		cmd("down", "Stop every instance and service", cobra.NoArgs, func([]string) { downAll() }),
 		pgCmd(),
-		cmd("tools", "show where each runtime comes from (PATH or bin/), downloading what is missing",
-			cobra.NoArgs, listTools),
+		cmd("tools", "Show where Java, Caddy, and the other programs are, and download the missing ones", cobra.NoArgs, listTools),
+		doc(cmd("serve", "Run the dashboard in the foreground", cobra.NoArgs, func([]string) { serve() }),
+			"mbp start and mbp ui already run it in the background.", ""),
+		cmd("selftest", "Run mbp's own checks", cobra.NoArgs, func([]string) { selftest() }),
 	)
-	root.AddCommand(tokenCmd(),
-		cmd("selftest", "check the port hash against `cksum`", cobra.NoArgs, func([]string) { selftest() }),
-	)
+	root.SetHelpCommandGroupID("infra")
+	root.SetCompletionCommandGroupID("infra")
 	return root
 }
 
@@ -343,7 +379,7 @@ func or(s, fallback string) string {
 
 func uiCmd() *cobra.Command {
 	var open bool
-	c := cmd("ui", "start the web UI and print a one-time login URL for it", cobra.NoArgs, func([]string) {
+	c := cmd("ui", "Start the dashboard, and print a link that logs you in", cobra.NoArgs, func([]string) {
 		ensureCaddy()
 		url := uiLoginURL()
 		if open {
@@ -351,13 +387,14 @@ func uiCmd() *cobra.Command {
 		}
 		fmt.Println(url)
 	})
-	c.Flags().BoolVar(&open, "open", false, "also open the URL in the browser")
+	c.Flags().BoolVar(&open, "open", false, "also open the link in your browser")
+	doc(c, "The link works once, for one minute.", "  mbp ui --open")
 	return c
 }
 
 func execCmd() *cobra.Command {
 	var jar string
-	c := instanceCmd("exec [args...]", "run `java -jar <jar> <args>` with the instance's DB env, e.g. mbp exec migrate print",
+	c := instanceCmd("exec [args...]", "Run a Metabase command against the application database",
 		cobra.ArbitraryArgs, func(iid string, a []string) {
 			if jar != "" {
 				jar = filepath.Join(HOME, "jars/"+downloadJar(jar)+".jar")
@@ -365,44 +402,49 @@ func execCmd() *cobra.Command {
 			execJar(iid, jar, a)
 		})
 	c.Flags().SetInterspersed(false) // mbp's own flags come first; from the first arg on, all is the jar's
-	c.Flags().StringVar(&jar, "jar", "", "run the jar of this version instead (downloaded if missing)")
+	c.Flags().StringVar(&jar, "jar", "", "use the JAR of this version instead of the instance's")
+	doc(c, "Runs java -jar metabase.jar with the environment of the instance. Put -n and --jar before the Metabase command.",
+		"  mbp exec migrate print\n  mbp exec -n old --jar 66 migrate print")
 	return c
 }
 
 func upgradeCmd() *cobra.Command {
 	var dryRun, yes bool
-	c := instanceCmd("upgrade <version>", "change an instance's version (up or down), showing the migrations first",
+	c := instanceCmd("upgrade <version>", "Upgrade or downgrade an instance",
 		cobra.ExactArgs(1), func(iid string, a []string) {
 			upgradeInstance(iid, resolveVersion(inEdition(a[0], editionOf(instanceVersion(iid)))), dryRun, yes)
 		})
-	c.Long = c.Short + ".\n\nThe target jar's own Liquibase lists what it will run at start and which changelog rows it " +
-		"does not know. A downgrade runs the current jar's `migrate down` until it knows them all. The app DB is " +
-		"copied to metabase_<name>__<old version>__<time> first."
-	c.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan, change nothing")
-	c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
+	doc(c, "Shows the migrations and asks before it changes anything. Then it stops the instance, backs up the application\n"+
+		"database, and starts the new version. To go back, use mbp restore.\n\n"+
+		"A downgrade can only go to the previous major version that the instance ran.",
+		"  mbp upgrade 67 --dry-run     # only show the migrations\n  mbp upgrade 67")
+	c.Flags().BoolVar(&dryRun, "dry-run", false, "show the migrations, and change nothing")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask first")
 	return c
 }
 
 func restoreCmd() *cobra.Command {
 	var yes bool
 	// any name: the backups of a removed instance outlive it
-	c := anyInstanceCmd("restore [version]", "undo an upgrade: put back the app DB copy it made, and the version it was on",
+	c := anyInstanceCmd("restore [version]", "Undo an upgrade",
 		cobra.MaximumNArgs(1), func(iid string, a []string) { restoreInstance(iid, arg(a, 0), yes) })
-	c.Long = c.Short + ".\n\nTakes the newest copy, or the newest one of [version] (a name from `mbp backups` " +
-		"works too).\nThe current app DB is dropped and the copy takes its place, so running it again goes one upgrade further back."
+	doc(c, "Replaces the application database with the newest backup, and starts the version that made it. You lose every\n"+
+		"change made after the backup. Run it again to go back one more upgrade.\n\n"+
+		"To choose another backup, add its version, or its name from mbp backups. This also works after mbp rm.",
+		"  mbp restore\n  mbp restore v1.65.8")
 	c.ValidArgsFunction = func(cc *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
 		if len(a) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		return completeBackups(must1(cc.Flags().GetString("name")), func(b Backup) string { return b.Version }, nil)
 	}
-	c.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
+	c.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask first")
 	return c
 }
 
 func loginCmd() *cobra.Command {
 	var url string
-	c := anyInstanceCmd("login [email]", "open a JWT login for an instance, as admin@example.com unless told otherwise",
+	c := anyInstanceCmd("login [email]", "Open an instance in the browser, logged in",
 		cobra.MaximumNArgs(1), func(iid string, a []string) {
 			email := or(arg(a, 0), "admin@example.com")
 			if !strings.Contains(email, "@") {
@@ -413,21 +455,24 @@ func loginCmd() *cobra.Command {
 			}
 			login(or(url, instanceURL(iid)), email)
 		})
-	c.Flags().StringVar(&url, "url", "", "log in to the Metabase at this URL instead")
+	c.Flags().StringVar(&url, "url", "", "log in to the Metabase at this address instead")
+	doc(c, "Logs in with JWT SSO as admin@example.com, unless you name another account, like alice@example.com or\n"+
+		"bob@example.com. Metabase OSS doesn't have JWT SSO.",
+		"  mbp login\n  mbp login alice@example.com -n old")
 	c.MarkFlagsMutuallyExclusive("name", "url")
 	return c
 }
 
 func backupsCmd() *cobra.Command {
 	var iid string
-	c := cmd("backups", "list the app DB copies upgrade made, newest first; `backups rm` deletes them",
+	c := cmd("backups", "List the backups that mbp upgrade made",
 		cobra.NoArgs, func([]string) {
 			cliOut(backupsOf(iid), func(b Backup) []string {
 				return []string{b.Name, b.Version, b.Time.Format("2006-01-02 15:04:05"), fmt.Sprintf("%d MB", b.SizeMB), b.DB}
 			})
 		})
-	nameFlag(c, &iid, "", "only the backups of this instance")
-	rm := cmd("rm <name>...", "delete backups, by the name in the last column of `mbp backups`", cobra.MinimumNArgs(1), removeBackups)
+	nameFlag(c, &iid, "", "only the backups of this instance (default all)")
+	rm := cmd("rm <name>...", "Delete backups, by the name in the last column of mbp backups", cobra.MinimumNArgs(1), removeBackups)
 	rm.ValidArgsFunction = func(_ *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return completeBackups("", func(b Backup) string { return b.DB }, a)
 	}
@@ -437,20 +482,20 @@ func backupsCmd() *cobra.Command {
 
 func tracesCmd() *cobra.Command {
 	var yes bool
-	purge := cmd("purge", "delete the traces of every instance (they share one store) and restart Jaeger", cobra.NoArgs, func([]string) {
+	purge := cmd("purge", "Delete the traces of every instance, and restart Jaeger", cobra.NoArgs, func([]string) {
 		if yes || confirm("Delete the traces of all instances? This cannot be undone.") {
 			jaegerPurge()
 		}
 	})
-	purge.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask")
-	c := &cobra.Command{Use: "traces", Short: "the traces in Jaeger; explore them at https://" + DOMAIN + "/traces"}
+	purge.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask first")
+	c := &cobra.Command{Use: "traces", Short: "Manage the traces that mbp profile makes", Long: "Manage the traces that mbp profile makes. To see them, go to https://" + DOMAIN + "/traces."}
 	c.AddCommand(purge)
 	return c
 }
 
 func sdkCmd() *cobra.Command {
 	var version string
-	c := instanceCmd("sdk [stop]", "an embedding SDK example app (detached) at https://sdk-<name>.mbp.localhost",
+	c := instanceCmd("sdk [stop]", "Run an example app that embeds the instance with the SDK",
 		cobra.MaximumNArgs(1), func(iid string, a []string) {
 			switch arg(a, 0) {
 			case "stop":
@@ -461,19 +506,21 @@ func sdkCmd() *cobra.Command {
 				fail("usage: mbp sdk [stop] [-n <name>]")
 			}
 		})
-	c.Long = c.Short + ".\n\nMBP_SDK_PLAYGROUND=<dir> uses your own playground (symlinked, hot-reloads) " +
-		"instead of the one in mbp: a Vite app with its SSO server in src/server/server.ts."
-	c.Flags().StringVar(&version, "sdk-version", "", "SDK version to use instead of the instance's major")
+	doc(c, "The app runs in the background at https://sdk-NAME."+DOMAIN+". To use your own app, set MBP_SDK_PLAYGROUND to its\n"+
+		"folder. It must be a Vite app, with its SSO server in src/server/server.ts.",
+		"  mbp sdk\n  mbp sdk stop\n  MBP_SDK_PLAYGROUND=~/my-app mbp sdk")
+	c.Flags().StringVar(&version, "sdk-version", "", "version of the SDK; the default matches the Metabase version")
 	return c
 }
 
 func downloadCmd() *cobra.Command {
 	var oss bool
-	c := cmd("download <version>", "download a jar, e.g. v1.65.8, or 65 for the latest patch",
+	c := cmd("download <version>", "Download a JAR without starting it",
 		cobra.ExactArgs(1), func(a []string) {
 			downloadJar(inEdition(a[0], map[bool]string{true: "oss", false: "ee"}[oss]))
 		})
-	c.Flags().BoolVar(&oss, "oss", false, "download the OSS jar (v0.*) instead of EE")
+	c.Flags().BoolVar(&oss, "oss", false, "download Metabase OSS instead of Enterprise")
+	doc(c, "", "  mbp download 65\n  mbp download v1.66.2\n  mbp download 66 --oss")
 	return c
 }
 
@@ -481,7 +528,7 @@ func downloadCmd() *cobra.Command {
 // `$(mbp jar 67)` in sh) splices it into a command: `env (mbp env) (mbp jar 67) migrate print`.
 func jarCmd() *cobra.Command {
 	var path bool
-	c := cmd("jar <version>", "print the java command line that runs a jar (downloaded if missing), --path for the jar alone",
+	c := cmd("jar <version>", "Print the command that runs a JAR, and download the JAR if it's missing",
 		cobra.ExactArgs(1), func(a []string) {
 			j := filepath.Join(HOME, "jars/"+downloadJar(a[0])+".jar")
 			argv := append([]string{tool("java", "")}, "-jar", j)
@@ -491,20 +538,22 @@ func jarCmd() *cobra.Command {
 			fmt.Println(strings.Join(argv, "\n"))
 		})
 	c.ValidArgsFunction = completeArg
-	c.Flags().BoolVar(&path, "path", false, "print only the jar's path")
+	c.Flags().BoolVar(&path, "path", false, "print only the path of the JAR")
+	doc(c, "Prints one argument per line, so that a shell can use the output in another command.",
+		"  mbp jar 66 --path")
 	return c
 }
 
 func pgCmd() *cobra.Command {
-	c := cmd("pg", "the script-managed Postgres at localhost:"+strconv.Itoa(PG_PORT), cobra.NoArgs, nil)
+	c := cmd("pg", "Manage the PostgreSQL server at localhost:"+strconv.Itoa(PG_PORT), cobra.NoArgs, nil)
 	c.Run = func(*cobra.Command, []string) { pgStatus() }
-	psql := cmd("psql [args...]", "open psql against the cluster", cobra.ArbitraryArgs,
+	psql := cmd("psql [args...]", "Open psql on the server, if you have psql installed", cobra.ArbitraryArgs,
 		func(a []string) { pgEnsure(); psql(a...) })
 	psql.DisableFlagParsing = true // the flags are psql's
 	c.AddCommand(
-		cmd("start", "start the cluster", cobra.NoArgs, func([]string) { pgEnsure() }),
-		cmd("stop", "stop the cluster", cobra.NoArgs, func([]string) { pgStop() }),
-		cmd("status", "whether the cluster is running", cobra.NoArgs, func([]string) { pgStatus() }),
+		cmd("start", "Start the server", cobra.NoArgs, func([]string) { pgEnsure() }),
+		cmd("stop", "Stop the server", cobra.NoArgs, func([]string) { pgStop() }),
+		cmd("status", "Show whether the server is running", cobra.NoArgs, func([]string) { pgStatus() }),
 		psql,
 	)
 	return c
@@ -512,9 +561,11 @@ func pgCmd() *cobra.Command {
 
 func tokenCmd() *cobra.Command {
 	var iid string
-	c := cmd("token <token>", "save the premium token that EE instances start with (applied on next start)", cobra.ExactArgs(1),
+	c := cmd("token <token>", "Save the token for Metabase Enterprise", cobra.ExactArgs(1),
 		func(a []string) { savePremiumToken(a[0], iid) })
-	nameFlag(c, &iid, "", "only for this instance; its token wins over the one for all")
+	nameFlag(c, &iid, "", "save the token for this instance only")
+	doc(c, "Metabase reads the token when it starts. mbp uses the token of the instance first, then\nMB_PREMIUM_EMBEDDING_TOKEN, then the token for all instances. Staging tokens don't work.",
+		"  mbp token YOUR_TOKEN\n  mbp token YOUR_TOKEN -n old")
 	return c
 }
 
@@ -538,7 +589,7 @@ func listInstances([]string) {
 func versionsCmd() *cobra.Command {
 	var all, latest, asc, oss, ee, long bool
 	var since, n int
-	c := cmd("versions [prefix]", "list downloaded jars (--all: every published version), newest first", cobra.MaximumNArgs(1),
+	c := cmd("versions [prefix]", "List the JARs you've downloaded, or every published version", cobra.MaximumNArgs(1),
 		func(a []string) {
 			prefix := ""
 			if len(a) > 0 {
@@ -550,15 +601,15 @@ func versionsCmd() *cobra.Command {
 			}
 			listVersions(prefix, all, edition, latest, since, asc, n, long)
 		})
-	c.Example = "  mbp versions -a 64      # every published 64\n  mbp versions -a 64.8    # 64.8, 64.8.1, ...\n  mbp versions -a v1.64   # EE only"
+	c.Example = "  mbp versions                 # the JARs you've downloaded\n  mbp versions -a 64           # every published 64\n  mbp versions -a 64.8         # 64.8, 64.8.1, ...\n  mbp versions -a --latest     # the newest release of each major version"
 	c.Flags().BoolVarP(&all, "all", "a", false, "every published version, not only downloaded ones")
 	c.Flags().BoolVar(&latest, "latest", false, "only the newest non-beta release of each major")
 	c.Flags().IntVar(&since, "since", 0, "only majors >= this one, e.g. 54")
 	c.Flags().BoolVar(&asc, "asc", false, "oldest first")
 	c.Flags().IntVarP(&n, "n", "n", 0, "only the first n rows (after --asc)")
-	c.Flags().BoolVar(&oss, "oss", false, "only OSS (v0.*)")
-	c.Flags().BoolVar(&ee, "ee", false, "only EE (v1.*)")
-	c.Flags().BoolVarP(&long, "long", "l", false, "also print the edition and the jar size")
+	c.Flags().BoolVar(&oss, "oss", false, "only OSS (v0)")
+	c.Flags().BoolVar(&ee, "ee", false, "only Enterprise (v1)")
+	c.Flags().BoolVarP(&long, "long", "l", false, "also show the edition and the size of the JAR")
 	return c
 }
 
@@ -698,6 +749,34 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\033[31merror:\033[0m %s\n", err)
 		os.Exit(1)
 	}
+}
+
+// selftestExamples checks that every example in the help is a command line that mbp accepts.
+func selftestExamples() {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, line := range strings.Split(c.Example, "\n") {
+			line, _, _ = strings.Cut(line, "#")
+			words := strings.Fields(line)
+			if len(words) == 0 || words[0] != "mbp" {
+				continue
+			}
+			found, rest, err := rootCmd().Find(words[1:]) // a new tree each time: flags keep their values
+			if err == nil {
+				err = found.ParseFlags(rest)
+			}
+			if err == nil {
+				err = found.ValidateArgs(found.Flags().Args())
+			}
+			if err != nil {
+				fail("example %q of %q: %v", line, c.CommandPath(), err)
+			}
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(rootCmd())
 }
 
 // selftestNames checks which names are allowed, that two instances never share a port, and what a version prefix means.
