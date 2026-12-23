@@ -260,7 +260,7 @@ func settings() []Setting {
 	case exists(premiumFile()):
 		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "file", premiumFile())
 	default:
-		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "default", "none: EE instances do not start (mbp token <token>)")
+		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "default", "none: EE instances start without config.yml (mbp token <token>)")
 	}
 
 	sdkSource := "default"

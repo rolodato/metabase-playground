@@ -204,18 +204,68 @@ func remoteVersions(edition string) []string {
 	return uniq
 }
 
-// resolveVersion turns 66, 66.2 or v0.66 into the newest matching release (EE unless it says v0), and "" into the
-// newest release of all. A prerelease counts only for a prefix that has no release yet. An exact version (v1.66.2)
+var versionAliasRE = regexp.MustCompile(`^(latest|lts)(-oss)?$`)
+
+// expandAlias turns latest into the prefix of every release (v1) and lts into that of the LTS major (v1.64); with
+// -oss, v0 and v0.64. Anything else stays as it is.
+func expandAlias(what string, lts func() int) string {
+	m := versionAliasRE.FindStringSubmatch(what)
+	if m == nil {
+		return what
+	}
+	edition := map[string]string{"": "v1", "-oss": "v0"}[m[2]]
+	if m[1] == "latest" {
+		return edition
+	}
+	return fmt.Sprintf("%s.%d", edition, lts())
+}
+
+type majorSupport struct {
+	Major    int
+	Released string // YYYY-MM-DD
+	LTS      bool
+}
+
+// newestLTS is the newest LTS major released by today (YYYY-MM-DD), 0 when there is none.
+func newestLTS(ms []majorSupport, today string) int {
+	n := 0
+	for _, m := range ms {
+		if m.LTS && m.Released <= today {
+			n = max(n, m.Major)
+		}
+	}
+	return n
+}
+
+// ltsMajor asks the file that Metabase's own update check reads; both editions have the same majors.
+func ltsMajor() int {
+	var info struct {
+		Support []majorSupport `json:"major_version_support"`
+	}
+	httpJSON("https://static.metabase.com/version-info-ee.json", &info)
+	n := newestLTS(info.Support, time.Now().UTC().Format(time.DateOnly))
+	if n == 0 {
+		fail("version-info-ee.json names no LTS version")
+	}
+	return n
+}
+
+// resolveVersion turns 66, 66.2, v0.66 or an alias (latest, lts-oss) into the newest matching release (EE unless it says
+// v0 or -oss). A prerelease counts only for a prefix that has no release yet. An exact version (v1.66.2)
 // stays as it is. The downloaded jars count too, so it works offline.
 func resolveVersion(what string) string {
 	if instVersionRE.MatchString(what) {
 		return what
 	}
+	if what == "" { // `mbp start "$unset"`
+		fail("the version is empty (expected like latest, lts, 66, 66.2 or v1.66.2)")
+	}
+	logf("Looking up Metabase %s", what)
+	what = expandAlias(what, ltsMajor)
 	edition := "ee"
 	if strings.HasPrefix(what, "v0") {
 		edition = "oss"
 	}
-	logf("Looking up the latest %s", strings.TrimSpace("Metabase "+what))
 	vs := remoteVersions(edition)
 	for _, j := range jars() {
 		if j.Ready && j.Edition == edition {
@@ -225,13 +275,14 @@ func resolveVersion(what string) string {
 	if v := newestMatch(vs, what); v != "" {
 		return v
 	}
-	fail("no %s version matches %q (expected like 66, 66.2 or v1.66.2; see: mbp versions -a)", edition, what)
+	fail("no %s version matches %q (expected like latest, lts, 66, 66.2 or v1.66.2; see: mbp versions -a)", edition, what)
 	return ""
 }
 
-// inEdition makes a version prefix without an edition (66) one of the given edition (v0.66).
+// inEdition makes a version prefix without an edition (66) one of the given edition (v0.66). An alias names its own:
+// latest and lts are always EE.
 func inEdition(what, edition string) string {
-	if strings.HasPrefix(what, "v") {
+	if strings.HasPrefix(what, "v") || versionAliasRE.MatchString(what) {
 		return what
 	}
 	return map[string]string{"oss": "v0.", "ee": "v1."}[edition] + what

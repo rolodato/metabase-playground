@@ -1,6 +1,6 @@
-# mbp
+# mbp - Metabase Playground
 
-A CLI and web UI to deploy, manage, and inspect Metabase instances on your machine.
+A CLI and web UI to deploy, manage, and inspect Metabase instances on your machine for testing.
 
 - **No Docker**: Metabase and the services it needs run as native processes.
 - **Automatic downloads**: `mbp` downloads Java, PostgreSQL, and other dependencies when it needs them.
@@ -12,7 +12,7 @@ A CLI and web UI to deploy, manage, and inspect Metabase instances on your machi
 
 ## Quick start
 
-You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase.com/pricing). If you don't have a token, you can [run Metabase OSS](#run-metabase-oss) instead.
+You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase.com/pricing). If you don't have a token, you can [start without one](#start-without-a-token) or [run Metabase OSS](#run-metabase-oss).
 
 1. [Install `mbp`](#install-mbp).
 
@@ -25,7 +25,7 @@ You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase
 3. Start the latest release of Metabase:
 
    ```sh
-   mbp start
+   mbp start latest
    ```
 
    The first start downloads about 1 GB.
@@ -41,10 +41,6 @@ When you're done, stop everything with `mbp down`. Your data will still be there
 If your browser doesn't trust the certificate, see [Trust the HTTPS certificate](#trust-the-https-certificate).
 
 ## Install mbp
-
-`mbp` runs on macOS, Linux, and Windows. On Linux, you'll also need `xz` (the `xz-utils` or `xz` package).
-
-`mbp` uses the Java, Caddy, Mailpit, and Node.js on your `PATH` if it finds versions that work, and downloads the ones it needs otherwise.
 
 ### Install on macOS or Linux
 
@@ -63,10 +59,6 @@ irm https://raw.githubusercontent.com/rolodato/metabase-playground/main/install.
 ```
 
 The script installs `mbp` in `%LOCALAPPDATA%\Programs\mbp` and adds that folder to your `PATH`.
-
-### Update mbp
-
-Run the install command again. On Windows, run `mbp down` first.
 
 ### Set up shell completion
 
@@ -107,18 +99,38 @@ To see your instances, run `mbp ls`. You can also manage them in a browser: to o
 
 ### Choose a version
 
-`mbp start` creates the instance if it doesn't exist yet. To pick its version, add a major version, like `66`, or an exact release, like `v1.66.2`. If you leave out the version, you'll get the latest release.
+`mbp start` creates the instance if it doesn't exist yet. The version can be:
+
+- `latest`: the latest release of Metabase Enterprise.
+- `lts`: the latest Metabase Enterprise release with [long-term support](https://www.metabase.com/version-support).
+- A major version, like `66`, or the start of a release, like `66.2`.
+- An exact release, like `v1.66.2`.
+
+To start an existing instance without giving its version, run `mbp restart`.
 
 To move an existing instance to another version, [upgrade it](#test-an-upgrade).
 
 To see which versions you can run, use `mbp versions --all`, or `mbp versions --all 66` for a single major version.
 
-### Run Metabase OSS
+### Start without a token
 
-Open-source versions start with `v0` instead of `v1`, and don't need a token:
+Metabase Enterprise starts without a token, but `mbp` can't set up SSO, email, or the test accounts, so `mbp login` won't work. Go to the address of the instance and set up Metabase in your browser.
+
+To add a token later, save it and restart the instance:
 
 ```sh
-mbp start v0.66 -n oss
+mbp token YOUR_TOKEN
+mbp restart
+```
+
+`mbp` then sets up everything, and turns off password login. To log in to an account you created before, use `mbp login you@example.com`. Save the token with `mbp token`, not in Metabase's admin settings, because `mbp` doesn't see a token you save there.
+
+### Run Metabase OSS
+
+Use `latest-oss`, `lts-oss`, or a version that starts with `v0` instead of `v1`, like `v0.66`. You don't need a token:
+
+```sh
+mbp start latest-oss -n oss
 ```
 
 Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.mbp.localhost` and set up Metabase in your browser.
@@ -234,7 +246,7 @@ Commands that work on an instance use `default`, unless you add `-n NAME`.
 
 | Command                    | What it does                                                                                                                                |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mbp start [VERSION]`      | Start an instance, or create one.                                                                                                           |
+| `mbp start VERSION`        | Start an instance, or create one.                                                                                                           |
 | `mbp stop`                 | Stop an instance.                                                                                                                           |
 | `mbp restart`              | Stop an instance, then start it again.                                                                                                      |
 | `mbp login [EMAIL]`        | Open an instance, logged in.                                                                                                                |

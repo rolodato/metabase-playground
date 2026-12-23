@@ -32,8 +32,10 @@ or set MBP_INSTANCE. mbp start creates the instance if it doesn't exist.
 Each instance has its own address, https://NAME.` + DOMAIN + `, version, application
 database, and Git repo for remote sync. The dashboard is at https://` + DOMAIN + `.
 
-A version is a major version (66), the start of one (66.2), or an exact release (v1.66.2).
-v1 is Metabase Enterprise, which needs a token (mbp token). v0 is Metabase OSS.
+A version is a major version (66), the start of one (66.2), an exact release (v1.66.2),
+latest (the newest release), or lts (the newest release with long-term support).
+latest and lts are always Metabase Enterprise. For Metabase OSS, use latest-oss or lts-oss.
+v1 is Metabase Enterprise, which needs a token (mbp token) for its paid features. v0 is Metabase OSS.
 
 mbp downloads what it needs: Java %s or newer, Caddy, Mailpit, Jaeger, and Node.js if they
 aren't on your PATH, and always its own PostgreSQL and mitmproxy. For ports, paths, and
@@ -42,7 +44,7 @@ the variables that change them, run mbp status.
 Files: %s`
 
 const rootExample = `  mbp token YOUR_TOKEN     # once, for Enterprise versions
-  mbp start                # create and start "default", on the latest release
+  mbp start latest         # create and start "default", on the latest release
   mbp login                # open it in the browser, logged in as an admin
   mbp start 65 -n old      # a second instance, on Metabase 65
   mbp down                 # stop everything; your data stays`
@@ -193,7 +195,8 @@ func completeArg(c *cobra.Command, a []string, _ string) ([]string, cobra.ShellC
 		out = strings.Split(strings.Trim(use, "[]"), "|")
 	case "[path]":
 		return nil, cobra.ShellCompDirectiveDefault // the shell's own file completion
-	case "<version>", "[version]":
+	case "<version>":
+		out = append(out, "latest", "lts", "latest-oss", "lts-oss")
 		// Only downloaded jars: the registry takes 1 s, and fish completes while you type.
 		for _, j := range jars() {
 			out = append(out, j.Version)
@@ -247,7 +250,7 @@ func anyInstanceCmd(use, short string, args cobra.PositionalArgs, run func(iid s
 func instanceCmd(use, short string, args cobra.PositionalArgs, run func(iid string, args []string)) *cobra.Command {
 	return anyInstanceCmd(use, short, args, func(iid string, a []string) {
 		if !instanceExists(iid) {
-			fail("no instance %s; to create it: mbp start -n %s", iid, iid)
+			fail("no instance %s; to create it: mbp start <version> -n %s", iid, iid)
 		}
 		run(iid, a)
 	})
@@ -268,13 +271,15 @@ func destroyCmd(use, short, loses string, run func(iid string)) *cobra.Command {
 
 // startCmd starts the instance, after creating it when it does not exist.
 func startCmd(iid string, a []string) {
-	want, cur := arg(a, 0), instanceVersion(iid)
-	if cur == "" {
-		version := resolveVersion(want)
-		requirePremiumToken(iid, version)
-		pinVersion(iid, version)
+	want, cur := a[0], instanceVersion(iid)
+	if cur != "" && versionAliasRE.MatchString(want) {
+		want = resolveVersion(want)
+	}
+	if cur == "" || want == "" { // resolveVersion refuses ""
+		pinVersion(iid, resolveVersion(want))
 	} else if !matchesVersion(cur, want) { // a different version means migrations: that is upgrade's job
-		fail("%s is on %s; to change it: mbp upgrade %s -n %s; for another instance: mbp start %s -n <new name>", iid, cur, want, iid, want)
+		fail("%s is on %s; to start it as it is: mbp restart -n %s; to change it: mbp upgrade %s -n %s; for another instance: mbp start %s -n <new name>",
+			iid, cur, iid, want, iid, want)
 	}
 	startInstance(iid, false)
 }
@@ -298,12 +303,12 @@ func rootCmd() *cobra.Command {
 	}
 
 	add("inst", "Run instances:",
-		doc(anyInstanceCmd("start [version]", "Start an instance, or create it", cobra.MaximumNArgs(1), startCmd),
-			"Without a version, a new instance gets the latest release. Returns when Metabase is ready.\n"+
-				"To change the version of an existing instance, use mbp upgrade.\n\n"+
+		doc(anyInstanceCmd("start <version>", "Start an instance, or create it", cobra.ExactArgs(1), startCmd),
+			"Returns when Metabase is ready. The version of an existing instance must match. To start one without naming its\n"+
+				"version, use mbp restart. To change its version, use mbp upgrade.\n\n"+
 				"A name can have up to "+strconv.Itoa(maxName)+" lowercase letters, numbers, and hyphens.",
-			"  mbp start                    # the latest release\n  mbp start 65 -n old          # the latest 65\n"+
-				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start v0.66 -n oss       # Metabase OSS, no token needed"),
+			"  mbp start latest             # the latest release\n  mbp start lts -n lts         # the latest long-term support release\n  mbp start 65 -n old          # the latest 65\n"+
+				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start latest-oss -n oss  # Metabase OSS, no token needed"),
 		instanceCmd("stop", "Stop an instance and its SDK app", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid) }),
 		instanceCmd("restart", "Restart an instance, for example to apply its config file", cobra.NoArgs,
@@ -451,7 +456,10 @@ func loginCmd() *cobra.Command {
 				fail("%q is not an email; the instance is a flag: -n <name>", email)
 			}
 			if url == "" && !instanceExists(iid) {
-				fail("no instance %s; to create it: mbp start -n %s", iid, iid)
+				fail("no instance %s; to create it: mbp start <version> -n %s", iid, iid)
+			}
+			if url == "" {
+				requireSSO(iid)
 			}
 			login(or(url, instanceURL(iid)), email)
 		})
@@ -517,7 +525,11 @@ func downloadCmd() *cobra.Command {
 	var oss bool
 	c := cmd("download <version>", "Download a JAR without starting it",
 		cobra.ExactArgs(1), func(a []string) {
-			downloadJar(inEdition(a[0], map[bool]string{true: "oss", false: "ee"}[oss]))
+			what := a[0]
+			if oss && (what == "latest" || what == "lts") {
+				what += "-oss"
+			}
+			downloadJar(inEdition(what, map[bool]string{true: "oss", false: "ee"}[oss]))
 		})
 	c.Flags().BoolVar(&oss, "oss", false, "download Metabase OSS instead of Enterprise")
 	doc(c, "", "  mbp download 65\n  mbp download v1.66.2\n  mbp download 66 --oss")
@@ -802,6 +814,17 @@ func selftestNames() {
 	}
 	if a, b, c := inEdition("66", "oss"), inEdition("v1.66", "oss"), inEdition("66", "ee"); a != "v0.66" || b != "v1.66" || c != "v1.66" {
 		fail("in_edition: %s %s %s", a, b, c)
+	}
+	for what, want := range map[string]string{"latest": "v1", "lts": "v1.64", "latest-oss": "v0", "lts-oss": "v0.64", "66": "66", "v1.66": "v1.66"} {
+		if got := expandAlias(what, func() int { return 64 }); got != want {
+			fail("expand_alias(%q) = %q, want %q", what, got, want)
+		}
+	}
+	if got := newestLTS([]majorSupport{{70, "2027-06-01", true}, {66, "2026-12-01", false}, {64, "2026-09-16", true}, {58, "2025-12-17", true}}, "2026-12-23"); got != 64 {
+		fail("newest_lts = %d", got)
+	}
+	if a, b, c := inEdition("lts", "oss"), inEdition("lts-oss", "ee"), inEdition("lts", "ee"); a != "lts" || b != "lts-oss" || c != "lts" {
+		fail("in_edition of an alias: %s %s %s", a, b, c)
 	}
 	home := HOME
 	defer func() { HOME = home }()

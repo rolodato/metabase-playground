@@ -340,7 +340,7 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 		version, _ := url.PathUnescape(form["version"])
 		if !jobRunning("create " + label) {
 			// Pinned first: the instance (and its log) exists while the jar downloads, so the dashboard shows its progress.
-			if err := catch(func() { requirePremiumToken(label, version); pinVersion(label, version) }); err != nil {
+			if err := catch(func() { pinVersion(label, version) }); err != nil {
 				webSend(w, 400, webErrHTML("metabase-"+label+" was not created", html.EscapeString(err.Error())), "text/html; charset=utf-8")
 				return
 			}

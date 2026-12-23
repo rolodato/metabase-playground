@@ -7,7 +7,7 @@ import (
 )
 
 // --- premium token ---------------------------------------------------------------
-// EE jars need a real premium token: Metabase checks it with the store. mbp only passes it on.
+// Metabase checks the token with the store; mbp only passes it on. EE jars start without one, but then refuse config.yml.
 
 func premiumFile() string { return filepath.Join(SECRETS, "premium-token") }
 
@@ -25,13 +25,33 @@ func premiumToken(iid string) string {
 	return or(read(instancePremiumFile(iid)), or(os.Getenv("MB_PREMIUM_EMBEDDING_TOKEN"), read(premiumFile())))
 }
 
-// requirePremiumToken stops an EE start that cannot succeed: without a token, Metabase refuses config.yml and exits.
-func requirePremiumToken(iid, version string) {
-	if premiumToken(iid) != "" || editionOf(version) == "oss" {
-		return
+// configPath is the config file Metabase gets. Without a token an EE jar refuses config.yml and exits, so it gets a file
+// that does not exist: with the variable unset, it would find config.yml in its working directory.
+func configPath(iid string) string {
+	path := instanceConfig(iid)
+	if premiumToken(iid) == "" {
+		return path + ".needs-token"
 	}
-	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> -n %s` for this one, "+
-		"or MB_PREMIUM_EMBEDDING_TOKEN", iid, iid)
+	return path
+}
+
+// warnNoToken says what an EE instance lacks without a token.
+func warnNoToken(iid string) {
+	if premiumToken(iid) == "" && editionOf(instanceVersion(iid)) == "ee" {
+		logf("No premium token: metabase-%s starts without config.yml (no test users, API key or SSO). "+
+			"To apply it: mbp token <token>, then mbp restart -n %s", iid, iid)
+	}
+}
+
+// requireSSO stops a login that cannot succeed: config.yml sets up JWT SSO, and only EE with a token gets it.
+func requireSSO(iid string) {
+	if editionOf(instanceVersion(iid)) == "oss" {
+		fail("metabase-%s is Metabase OSS, which has no JWT SSO; log in at %s", iid, instanceURL(iid))
+	}
+	if premiumToken(iid) == "" {
+		fail("metabase-%s has no premium token, so it has no SSO; log in at %s, or: mbp token <token>, then mbp restart -n %s",
+			iid, instanceURL(iid), iid)
+	}
 }
 
 // savePremiumToken writes the token of one instance, or of all when iid is "".
@@ -70,8 +90,11 @@ func selftestPremium() {
 	mkdirAll(instanceDir("66"))
 	writeFile(filepath.Join(instanceDir("66"), "version"), "v1.66.2\n")
 	expect("")
-	if catch(func() { requirePremiumToken("66", "v1.66.2") }) == nil {
-		fail("premium token: an EE instance may start without one")
+	if p := configPath("66"); p == instanceConfig("66") || exists(p) {
+		fail("premium token: without one, Metabase gets the config file %s", p)
+	}
+	if catch(func() { requireSSO("66") }) == nil {
+		fail("premium token: mbp login works without one")
 	}
 	must(os.MkdirAll(SECRETS, 0o700))
 	must(os.WriteFile(premiumFile(), []byte("all\n"), 0o600))
@@ -80,5 +103,8 @@ func selftestPremium() {
 	expect("env")
 	must(os.WriteFile(instancePremiumFile("66"), []byte("own\n"), 0o600))
 	expect("own")
-	requirePremiumToken("66", "v1.66.2")
+	requireSSO("66")
+	if p := configPath("66"); p != instanceConfig("66") {
+		fail("premium token: with one, Metabase gets the config file %s", p)
+	}
 }

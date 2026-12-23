@@ -252,7 +252,7 @@ func instanceJar(iid string) string {
 func resolveJar(iid string) string {
 	version := instanceVersion(iid)
 	if version == "" {
-		fail("no instance %s; to create it: mbp start -n %s", iid, iid)
+		fail("no instance %s; to create it: mbp start <version> -n %s", iid, iid)
 	}
 	j := filepath.Join(HOME, "jars/"+version+".jar")
 	if !exists(j) {

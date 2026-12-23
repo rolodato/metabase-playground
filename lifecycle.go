@@ -120,7 +120,7 @@ func instanceEnv(iid string) map[string]string {
 		"MB_DB_TYPE": "postgres", "MB_DB_DBNAME": instanceDBName(iid), "MB_DB_HOST": "localhost",
 		"MB_DB_PORT": fmt.Sprint(PG_PORT), "MB_DB_USER": PG_USER, "MB_DB_PASS": pgPass(),
 		"MB_JETTY_HOST": "127.0.0.1", "MB_JETTY_PORT": fmt.Sprint(app), "MB_SITE_URL": instanceURL(iid),
-		"MB_CONFIG_FILE_PATH":  instanceConfig(iid),
+		"MB_CONFIG_FILE_PATH":  configPath(iid),
 		"MB_JWT_SHARED_SECRET": jwtSecret(), "MB_ENCRYPTION_SECRET_KEY": encryptionKey(),
 		"MB_DISABLE_LEGACY_STARTUP_ENCRYPTION": "true", // refuse to start rather than encrypt unencrypted rows
 		"MB_SESSION_SECRET_KEY":                sessionSecret(iid),
@@ -279,9 +279,6 @@ func waitReady(iid string, port int, timeout time.Duration) {
 
 func startInstance(iid string, doOpen bool) {
 	checkName(iid)
-	if instancePID(iid) == 0 { // before the download of the jar
-		requirePremiumToken(iid, instanceVersion(iid))
-	}
 	jar := resolveJar(iid)
 	app := instancePort(iid)
 	d := instanceDir(iid)
@@ -291,6 +288,7 @@ func startInstance(iid string, doOpen bool) {
 	if instancePID(iid) != 0 {
 		logf("metabase-%s already running (backend:%d)", iid, app)
 	} else {
+		warnNoToken(iid)
 		pgEnsure()
 		ensureDB(instanceDBName(iid))
 		dropStaleAPIKeys(iid)
@@ -360,7 +358,7 @@ func resetInstance(iid string, doOpen bool) {
 	if wasRunning {
 		startInstance(iid, doOpen)
 	} else {
-		logf("DB reset. Start with: mbp start -n %s", iid)
+		logf("DB reset. Start with: mbp restart -n %s", iid)
 	}
 }
 
