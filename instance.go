@@ -26,24 +26,15 @@ var (
 	instSplitRE   = regexp.MustCompile(`[.-]`)
 )
 
-// isDev reports a dev instance: instances/<id>/worktree names the Metabase checkout it is built from.
-func isDev(iid string) bool {
-	return DEV_ID_RE.MatchString(iid) && exists(filepath.Join(HOME, "instances/"+iid+"/worktree"))
-}
-
 func validID(iid string) bool {
-	return ID_RE.MatchString(iid) || isDev(iid)
+	return ID_RE.MatchString(iid)
 }
 
 func checkID(iid string) {
 	if validID(iid) {
 		return
 	}
-	hint := ""
-	if !ID_RE.MatchString(iid) && DEV_ID_RE.MatchString(iid) {
-		hint = fmt.Sprintf(" (no dev instance of that name; create one with: mbp dev <worktree> --as %s)", iid)
-	}
-	fail("invalid instance id: %s%s", iid, hint)
+	fail("invalid instance id: %s (expected like 66 or 66-2)", iid)
 }
 
 // instancePort hashes the id into the 4000+ range;
@@ -51,49 +42,6 @@ func checkID(iid string) {
 func instancePort(iid string) int {
 	off := int(posixCksum([]byte("mbp-"+iid))%900) + 100
 	return 4000 + off
-}
-
-// replPort is the socket REPL port of a dev instance, in the 5000+ range alongside the 4000+ backend ports.
-func replPort(iid string) int {
-	app := instancePort(iid)
-	return 5000 + app - 4000
-}
-
-// replOn reports the socket REPL enabled for this instance (marker file instances/<id>/repl). Off by default: it runs
-// whatever it is sent, with no login, and skips what it cannot parse, so even a web page's POST could carry code to it.
-func replOn(iid string) bool { return isDev(iid) && exists(filepath.Join(instanceDir(iid), "repl")) }
-
-func setRepl(iid string, on bool) {
-	if !isDev(iid) {
-		fail("%s is not a dev instance; only those have a socket REPL", iid)
-	}
-	m := filepath.Join(instanceDir(iid), "repl")
-	if on {
-		writeFile(m, "")
-	} else if exists(m) {
-		must(os.Remove(m))
-	}
-	logf("metabase-%s REPL %s (takes effect on next start)", iid, map[bool]string{true: "on", false: "off"}[on])
-}
-
-// replJavaOpts starts a Clojure socket REPL on a dev instance that has it on, so a backend edit is a `load-file` against the
-// running JVM instead of a ~150 s jar rebuild and a restart. `clojure.core.server` ships with Clojure, so this is
-// only a JVM flag: no classpath change, which is deliberate. Putting the worktree's dirs on the classpath would
-// make Clojure load namespaces from source instead of the jar's AOT classes whenever a file looks newer.
-// `load-file` takes a path, not a classpath entry, so it does not need that.
-//
-// Reload an edited namespace (no restart, no rebuild):
-//
-//	nc localhost <port>      # or: clojure -M -e "(require 'clojure.core.server)" ... any socket-REPL client
-//	(load-file "<worktree>/src/metabase/foo.clj")
-//
-// Startup-captured state does not change this way: Quartz job instances, the built route handler, connection pools
-// and `defsetting` registrations still need `mbp <id> build` and a restart.
-func replJavaOpts(iid string) []string {
-	if !replOn(iid) {
-		return nil
-	}
-	return []string{fmt.Sprintf("-Dclojure.server.repl={:port %d :accept clojure.core.server/repl}", replPort(iid))}
 }
 
 // instanceCreated is when the instance was first started: session-secret is written once, and `mbp rm` deletes it. Zero
@@ -182,14 +130,6 @@ func instanceDir(iid string) string { return filepath.Join(HOME, "instances/"+ii
 func instanceDBName(iid string) string { return "metabase_" + strings.ReplaceAll(iid, "-", "_") }
 
 func instanceMajor(iid string) int {
-	if isDev(iid) { // from the jar's version.properties (v1.57.0-SNAPSHOT -> 57); the jar must exist
-		m := instMajorRE.FindStringSubmatch(jarProps(devJar(iid))["tag"])
-		if m == nil {
-			fail("%s has no jar yet; build it with: mbp %s build", iid, iid)
-		}
-		n, _ := strconv.Atoi(m[1])
-		return n
-	}
 	n, _ := strconv.Atoi(strings.Split(iid, "-")[0])
 	return n
 }
@@ -227,7 +167,7 @@ func versionKey(v string) []int {
 	return out
 }
 
-// jar path -> (mtime, version.properties); opening an 800 MB zip costs ~0.5 s, and only a dev jar ever changes.
+// jar path -> (mtime, version.properties); opening an 800 MB zip costs ~0.5 s.
 // The UI's request goroutines read this while a job writes it, so it is behind a mutex.
 var (
 	jarPropsMu    sync.Mutex
@@ -263,20 +203,9 @@ func jarProps(jar string) map[string]string {
 	return props
 }
 
-// jarPropsForget drops a jar's cached version.properties (a dev build replaces the jar in place).
-func jarPropsForget(jar string) {
-	jarPropsMu.Lock()
-	delete(jarPropsCache, jar)
-	jarPropsMu.Unlock()
-}
-
 // instanceVersion is the pinned version from instances/<id>/version. It infers the latest downloaded
-// jar of the id's major when the file is missing; "" if nothing is downloaded. A dev instance has no version:
-// its label is the branch and hash of its worktree.
+// jar of the id's major when the file is missing; "" if nothing is downloaded.
 func instanceVersion(iid string, create bool) string {
-	if isDev(iid) {
-		return devLabel(iid)
-	}
 	vf := filepath.Join(instanceDir(iid), "version")
 	if exists(vf) {
 		return strings.TrimSpace(readFile(vf))
@@ -304,9 +233,6 @@ func instanceVersion(iid string, create bool) string {
 
 func pinVersion(iid, version string) {
 	checkID(iid)
-	if isDev(iid) {
-		fail("%s is a dev instance built from %s; it has no version to pin", iid, worktreeOf(iid))
-	}
 	if !instVersionRE.MatchString(version) {
 		fail("bad version %q (expected like v1.65.8 or v1.66.0.6-beta)", version)
 	}
@@ -315,11 +241,8 @@ func pinVersion(iid, version string) {
 	logf("metabase-%s pinned to %s", iid, version)
 }
 
-// instanceJar is the jar an instance runs, whether or not it exists yet (no download, no build).
+// instanceJar is the jar an instance runs, whether or not it exists yet (no download).
 func instanceJar(iid string) string {
-	if isDev(iid) {
-		return devJar(iid)
-	}
 	version := instanceVersion(iid, false)
 	if version == "" {
 		return ""
@@ -328,10 +251,6 @@ func instanceJar(iid string) string {
 }
 
 func resolveJar(iid string) string {
-	if isDev(iid) {
-		devBuild(iid, false) // rebuilds when the code is newer than the jar
-		return devJar(iid)
-	}
 	version := instanceVersion(iid, true)
 	if version == "" {
 		fail("no published Metabase version found for major %d", instanceMajor(iid))

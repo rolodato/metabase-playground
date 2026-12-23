@@ -27,7 +27,7 @@ func premiumToken(iid string) string {
 
 // requirePremiumToken stops an EE start that cannot succeed: without a token, Metabase refuses config.yml and exits.
 func requirePremiumToken(iid string) {
-	if premiumToken(iid) != "" || (!isDev(iid) && editionOf(instanceVersion(iid, true)) == "oss") {
+	if premiumToken(iid) != "" || editionOf(instanceVersion(iid, true)) == "oss" {
 		return
 	}
 	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> --instance %s` for this one, "+

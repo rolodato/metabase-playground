@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -312,4 +313,63 @@ func selftestTraces() {
 	}
 	// a mistake in the template shows only when it runs
 	must(tracesTmpl.Execute(io.Discard, tracesPage{IDs: []string{"1"}, traceIndex: idx}))
+}
+
+// --- code links ----------------------------------------------------------------
+
+// sourceAt is the text of repoPath in metabase/metabase at a commit.
+func sourceAt(hash, repoPath string) string {
+	return string(httpGet("https://raw.githubusercontent.com/metabase/metabase/" + hash + "/" + repoPath))
+}
+
+// srcDefRE matches the `(def...` line of `name`.
+//
+// The name must end at whitespace, `)` or the end of the line. RE2 has no lookahead, but at the very end
+// of a pattern consuming the delimiter matches the same lines.
+func srcDefRE(name string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*\((?:[\w.-]+/)?def\S*\s+(?:\^\S+\s+)*` + regexp.QuoteMeta(name) + `(?:[\s)]|$)`)
+}
+
+// githubSourceURL is the GitHub blob URL of a Clojure source path (`code.file.path` span attribute,
+// e.g. metabase/sync/core.clj or metabase_enterprise/sso/api.clj) at the build hash in the instance's
+// jar (version.properties). Without `line` (0), the line of the `def` of `fn` (`code.function.name`,
+// e.g. metabase.search.impl/search, ns/name/fn--123, or ns.JobClass/fn--123 for a defjob) is found in
+// the file read via sourceAt. Drivers that live under modules/drivers/ are not mapped; GitHub then
+// shows a 404 for those few paths.
+func githubSourceURL(iid, path string, line int, fn string) string {
+	props := jarProps(instanceJar(iid))
+	hash_ := props["hash"]
+	if hash_ == "" {
+		hash_ = "master"
+	}
+	repoPath := "src/" + path
+	if strings.HasPrefix(path, "metabase_enterprise/") {
+		repoPath = "enterprise/backend/src/" + path
+	}
+	if line == 0 && fn != "" {
+		ns, rest, _ := strings.Cut(fn, "/")
+		name := strings.Split(rest, "/")[0]
+		if name == "" || strings.HasPrefix(name, "fn--") { // a defjob body: the job class is the last ns segment
+			parts := strings.Split(ns, ".")
+			name = parts[len(parts)-1]
+		}
+		name = strings.Split(name, "-primary-method-")[0] // defmethod bodies: find the multimethod
+		// ponytail: no anchor is fine (GitHub does not answer, or has no such file)
+		if err := catch(func() {
+			re := srcDefRE(name)
+			for n, text := range strings.Split(sourceAt(hash_, repoPath), "\n") {
+				if re.MatchString(text) {
+					line = n + 1
+					break
+				}
+			}
+		}); err != nil {
+			logf("githubSourceURL: no line for %s in %s@%s: %s", fn, repoPath, hash_, err)
+		}
+	}
+	url := fmt.Sprintf("https://github.com/metabase/metabase/blob/%s/%s", hash_, repoPath)
+	if line > 0 {
+		url += fmt.Sprintf("#L%d", line)
+	}
+	return url
 }

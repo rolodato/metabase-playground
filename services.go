@@ -3,11 +3,14 @@ package main
 // mailpit / otelcol / jaeger / git — the shared services the instances need.
 
 import (
+	"bytes"
+	"compress/zlib"
+	"crypto/sha1"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -217,32 +220,43 @@ func jaegerStop() {
 	killPidfile(filepath.Join(JAEGER_DIR, "otelcol.pid"), 0)
 }
 
-// GIT_ENV names the committer of the init commit, so git never fails on a missing user.name/email.
-var GIT_ENV = map[string]string{
-	"GIT_AUTHOR_NAME": "mbp", "GIT_AUTHOR_EMAIL": "mbp@example.com",
-	"GIT_COMMITTER_NAME": "mbp", "GIT_COMMITTER_EMAIL": "mbp@example.com",
+// gitObject writes a loose object into the bare repo d, and returns its id.
+func gitObject(d, kind, body string) string {
+	raw := fmt.Sprintf("%s %d\x00%s", kind, len(body), body)
+	id := fmt.Sprintf("%x", sha1.Sum([]byte(raw)))
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	must1(io.WriteString(w, raw))
+	must(w.Close())
+	mkdirAll(filepath.Join(d, "objects", id[:2]))
+	writeFile(filepath.Join(d, "objects", id[:2], id[2:]), z.String())
+	return id
 }
 
 // gitRepo is the bare repo git/<id>.git with an initial empty commit on main, the remote-sync target for
-// instance <id>. Metabase clones it through JGit's file:// transport: no server, no token, any OS.
+// instance <id>. Metabase clones it through JGit's file:// transport: no server, no token, any OS. Written by hand, so
+// that mbp does not need git.
 func gitRepo(iid string) string {
 	d := filepath.Join(HOME, "git/"+iid+".git")
 	if !exists(filepath.Join(d, "HEAD")) {
 		logf("Creating bare git repo %s", d)
-		mkdirAll(d)
-		run("git", "init", "-q", "--bare", "-b", "main", d)
-		// the empty tree is a cached object in every repo, so it needs no `hash-object -w`
-		cmd := exec.Command("git", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "init")
-		cmd.Dir = d
-		cmd.Env = envWith(GIT_ENV)
-		out, err := cmd.Output()
-		if err != nil {
-			fail("git commit-tree failed: %s", err)
-		}
-		commit := strings.TrimSpace(string(out))
-		runIn(d, "git", "update-ref", "refs/heads/main", commit)
+		who := fmt.Sprintf("mbp <mbp@example.com> %d +0000", time.Now().Unix())
+		commit := gitObject(d, "commit", fmt.Sprintf("tree %s\nauthor %s\ncommitter %s\n\ninit\n", gitObject(d, "tree", ""), who, who))
+		mkdirAll(filepath.Join(d, "refs/heads"))
+		writeFile(filepath.Join(d, "refs/heads/main"), commit+"\n")
+		writeFile(filepath.Join(d, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n")
+		writeFile(filepath.Join(d, "HEAD"), "ref: refs/heads/main\n") // last: it marks the repo as complete
 	}
 	return d
+}
+
+// selftestGitRepo checks the object encoding against the id that git gives the empty tree.
+func selftestGitRepo() {
+	d := must1(os.MkdirTemp("", "mbp-git"))
+	defer os.RemoveAll(d)
+	if id := gitObject(d, "tree", ""); id != "4b825dc642cb6eb9a060e54bf8d69288fbee4904" {
+		fail("git: the empty tree is %s", id)
+	}
 }
 
 func gitURL(iid string) string {

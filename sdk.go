@@ -1,9 +1,11 @@
 package main
 
 import (
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,13 +16,16 @@ import (
 
 // --- SDK playground ----------------------------------------------------------------
 
-const SDK_PLAYGROUND_REF = "main"                                                             // branch, tag or commit SHA; a new ref downloads into a new folder
-const SDK_PLAYGROUND_REPO = "https://github.com/metabase/embedding-sdk-playground"            // private: uses your git credentials
+// the playground that mbp ships: a small Vite app, and the SSO server that signs its logins
+//
+//go:embed sdk-playground
+var SDK_PLAYGROUND embed.FS
+
 var SDK_PLAYGROUND_FORK = filepath.Join(filepath.Dir(SCRIPT_DIR), "embedding-sdk-playground") // sibling checkout, used whenever present
 var SDK_PLAYGROUND_LOCAL = sdkPlaygroundLocal()                                               // a local checkout to use instead (symlinked, hot-reloads)
 
 func sdkPlaygroundLocal() string {
-	// MBP_SDK_PLAYGROUND set to the empty string forces the fetched upstream, so LookupEnv, not env().
+	// MBP_SDK_PLAYGROUND set to the empty string forces the one in mbp, so LookupEnv, not env().
 	if v, ok := os.LookupEnv("MBP_SDK_PLAYGROUND"); ok {
 		return v
 	}
@@ -55,34 +60,27 @@ func addSDKRoutes(iid string) {
 	ensureCatchall() // routes append, so the catch-all must be moved back to last
 }
 
-// sdkPlaygroundEnsure keeps a pristine playground source under HOME, fetched once per ref
-// (never installed into).
-func sdkPlaygroundEnsure() string {
-	dest := filepath.Join(HOME, "sdk-playground/"+SDK_PLAYGROUND_REF)
-	if sdkIsDir(dest) {
-		return dest
-	}
-	logf("Downloading %s @ %s -> %s", SDK_PLAYGROUND_REPO, SDK_PLAYGROUND_REF, dest)
-	tmp := dest + ".part"
-	os.RemoveAll(tmp)
-	mkdirAll(tmp)
-	for _, cmd := range [][]string{{"git", "init", "-q"},
-		{"git", "fetch", "-q", "--depth", "1", SDK_PLAYGROUND_REPO, SDK_PLAYGROUND_REF},
-		{"git", "checkout", "-q", "FETCH_HEAD"}} {
-		runIn(tmp, cmd...)
-	}
-	must(os.RemoveAll(filepath.Join(tmp, ".git")))
-	must(os.Rename(tmp, dest))
-	return dest
+// sdkBundled names the shipped playground for the .mbp-local marker; it changes with its files, so that an update of mbp
+// replaces the copies.
+func sdkBundled(files fs.FS) string {
+	var all []byte
+	must(fs.WalkDir(files, ".", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			all = append(append(all, p...), must1(fs.ReadFile(files, p))...)
+		}
+		return err
+	}))
+	return fmt.Sprintf("bundled %d", posixCksum(all))
 }
 
 // sdkPlaygroundPrepare makes the per-instance playground dir ready for `npm install`. Normally a
-// copy of the fetched source; with MBP_SDK_PLAYGROUND only package.json + lockfile are copied from
+// copy of the shipped one; with MBP_SDK_PLAYGROUND only package.json + lockfile are copied from
 // that checkout (the rest is symlinked in afterwards by sdkPlaygroundLink: npm's resolver crashes
 // on symlinks in the project root).
 func sdkPlaygroundPrepare(sdkDir string) {
 	marker := filepath.Join(sdkDir, ".mbp-local")
-	want := ""
+	files := must1(fs.Sub(SDK_PLAYGROUND, "sdk-playground"))
+	want := sdkBundled(files)
 	if SDK_PLAYGROUND_LOCAL != "" {
 		want = must1(filepath.Abs(SDK_PLAYGROUND_LOCAL))
 	}
@@ -91,12 +89,13 @@ func sdkPlaygroundPrepare(sdkDir string) {
 		have = strings.TrimSpace(readFile(marker))
 	}
 	if sdkIsDir(sdkDir) && want != have {
-		logf("Playground source changed (%s -> %s); recreating %s", sdkOr(have, "fetched"), sdkOr(want, "fetched"), sdkDir)
+		logf("Playground source changed (%s -> %s); recreating %s", or(have, "unknown"), want, sdkDir)
 		must(os.RemoveAll(sdkDir))
 	}
-	if want == "" {
+	if SDK_PLAYGROUND_LOCAL == "" {
 		if !sdkIsDir(sdkDir) {
-			sdkCopyTree(sdkPlaygroundEnsure(), sdkDir)
+			must(os.CopyFS(sdkDir, files))
+			writeFile(marker, want)
 		}
 		return
 	}
@@ -221,13 +220,6 @@ func sdkStop(iid string) {
 
 // --- small local helpers -----------------------------------------------------------
 
-func sdkOr(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
-}
-
 func sdkCopyFile(src, dst string) {
 	in := must1(os.Open(src))
 	defer in.Close()
@@ -235,20 +227,4 @@ func sdkCopyFile(src, dst string) {
 	out := must1(os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, st.Mode().Perm()))
 	defer out.Close()
 	must1(io.Copy(out, in))
-}
-
-// sdkCopyTree is shutil.copytree: files and dirs, modes kept, symlinks followed.
-func sdkCopyTree(src, dst string) {
-	mkdirAll(dst)
-	ents, err := os.ReadDir(src)
-	must(err)
-	for _, e := range ents {
-		s, d := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
-		st := must1(os.Stat(s)) // Stat, not Lstat: follow symlinks like copytree does
-		if st.IsDir() {
-			sdkCopyTree(s, d)
-		} else if st.Mode().IsRegular() {
-			sdkCopyFile(s, d)
-		}
-	}
 }

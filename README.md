@@ -12,7 +12,7 @@ A CLI and web UI to deploy, manage, and inspect Metabase instances on your machi
 
 ## Quick start
 
-You'll need git and a token for a Metabase [Pro or Enterprise plan](https://www.metabase.com/pricing). If you don't have a token, you can [run Metabase OSS](#run-metabase-oss) instead.
+You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase.com/pricing). If you don't have a token, you can [run Metabase OSS](#run-metabase-oss) instead.
 
 1. [Install `mbp`](#install-mbp).
 
@@ -111,16 +111,6 @@ mbp start 66-3 v0.66.2
 
 Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://66-3.metabase.localhost` and set up Metabase in your browser.
 
-### Run a branch of Metabase
-
-To run a branch, give `mbp` the path to a checkout of the [Metabase repo](https://github.com/metabase/metabase):
-
-```sh
-mbp dev ../metabase
-```
-
-`mbp` builds the JAR and names the instance after the branch. You'll need the [tools for building Metabase](https://www.metabase.com/docs/latest/developers-guide/build).
-
 ## Test an upgrade
 
 To see which migrations an upgrade would run, without changing anything, add `--dry-run`:
@@ -165,7 +155,7 @@ If you have `psql` installed, you can open a session with `mbp pg psql -d metaba
 
 Remote sync is already on for instances on a Pro or Enterprise plan. `mbp` creates a Git repo for each instance, and connects Metabase to its `main` branch in read-write mode.
 
-To see what Metabase pushed, clone the repo:
+To see what Metabase pushed, clone the repo with git:
 
 ```sh
 git clone ~/.metabase-playground/git/66.git
@@ -175,13 +165,19 @@ To test pulling changes into Metabase, commit to your clone and push to `main`.
 
 ## Test the embedding SDK
 
-To run the [embedding SDK playground](https://github.com/metabase/embedding-sdk-playground) against an instance:
+`mbp` includes a small React app that embeds collections, dashboards, and questions with the [modular embedding SDK](https://www.metabase.com/docs/latest/embedding/sdk/introduction). To run the app against an instance:
 
 ```sh
 mbp sdk 66
 ```
 
-The playground runs at `https://sdk-66.metabase.localhost`, with the version of the SDK that matches your Metabase.
+The app opens at `https://sdk-66.metabase.localhost`, with the version of the SDK that matches your Metabase. To stop the app, run `mbp sdk 66 stop`.
+
+To change the app, copy the [`sdk-playground`](sdk-playground) folder of this repo, and point `mbp` to your copy. The app reloads when you edit a file:
+
+```sh
+MBP_SDK_PLAYGROUND=~/my-playground mbp sdk 66
+```
 
 ## Change the settings of an instance
 
@@ -303,7 +299,7 @@ Check the Metabase log at `~/.metabase-playground/instances/66/metabase.log`. If
 
 ## Contribute to mbp
 
-You'll need [Go](https://go.dev/dl/). On macOS or Linux, clone the repo and link `mbp` to your `PATH`:
+You'll need git and [Go](https://go.dev/dl/). On macOS or Linux, clone the repo and link `mbp` to your `PATH`:
 
 ```sh
 git clone git@github.com:rolodato/metabase-playground.git

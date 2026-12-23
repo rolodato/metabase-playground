@@ -53,5 +53,4 @@
 
 	$found = (Get-Command mbp -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 	if ($found -ne $exe) { Write-Warning "$found comes first on your PATH" }
-	if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'mbp needs git: winget install Git.Git' }
 }

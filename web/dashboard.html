@@ -34,17 +34,16 @@ const $=id=>document.getElementById(id);
 const row=(cls,cells,attrs='')=>`<tr class="${cls}" ${attrs}>${cells.map(c=>`<td>${c}</td>`).join('')}</tr>`;
 function act(cmd,id,q=''){document.querySelectorAll('details[open]').forEach(d=>d.open=false);return fetch(`/api/${cmd}/${id}${q}`,{method:'POST'}).then(r=>r.json()).then(j=>{if(j.error)alert(j.error);refresh()})}
 function refresh(){fetch('/api/state').then(r=>r.json()).then(s=>{
- const ver=i=>i.Worktree?`<span class=copy data-wt="${i.Worktree}" title="click to copy ${i.Worktree}" onclick="event.stopPropagation();navigator.clipboard.writeText(this.dataset.wt).then(()=>this.textContent='copied')">${i.Version}</span>`:i.Version;
  const dlOf=i=>s.Jars.find(j=>j.Version===i.Version&&!j.Ready),dlText=d=>`<span class=dl title="downloading ${d.Version}.jar">↓ ${d.SizeMB}${d.TotalMB?' / '+d.TotalMB:''} MB</span>`;
  const open=$('inst').querySelector('tr:has(details[open])')?.dataset.id;$('inst').innerHTML='<tr><th>id</th><th>version</th><th></th><th></th></tr>'+s.Instances.map(i=>{const dl=dlOf(i);return row((i.Healthy?'on':i.PID||dl?'starting':'')+(i.ID===cur?' sel':''),[
-  `<span class=dot></span>`+(i.PID?`<a href="${i.URL}" target=_blank>${i.ID}</a>`:i.ID),ver(i)+(dl?' '+dlText(dl):i.PID&&!i.Healthy?` <span class=dl>${i.Stopping?'stopping…':'starting…'}</span>`:''),
+  `<span class=dot></span>`+(i.PID?`<a href="${i.URL}" target=_blank>${i.ID}</a>`:i.ID),i.Version+(dl?' '+dlText(dl):i.PID&&!i.Healthy?` <span class=dl>${i.Stopping?'stopping…':'starting…'}</span>`:''),
   [`<a href="${i.MailURL}" target=_blank title="mailpit, filtered to mail sent from ${i.ID}@metabase.localhost">mail</a>`,
-   i.SDK?`<a href="${i.SDKURL}" target=_blank title="embedding-sdk-playground against ${i.ID}">sdk</a>`:`<a href=# class=mute title="SDK playground is off: click to start it against ${i.ID} (first start runs npm install)" onclick="event.preventDefault();act('sdk','${i.ID}')">sdk</a>`,
+   i.SDK?`<a href="${i.SDKURL}" target=_blank title="SDK playground against ${i.ID}">sdk</a>`:`<a href=# class=mute title="SDK playground is off: click to start it against ${i.ID} (first start runs npm install)" onclick="event.preventDefault();act('sdk','${i.ID}')">sdk</a>`,
    i.Profiling?`<a href="/traces/${i.ID}" target=_blank title="what ${i.ID} did: Jaeger searches by database, tag (question, job...) or operation">traces</a>`:`<a href=# class=mute title="tracing is off: click to turn it on" onclick="event.preventDefault();if(confirm('Turn tracing on${i.PID?' and restart '+i.ID:''}?'))act('profile','${i.ID}')">traces</a>`,
    i.Mitm?`<a href="${i.MitmURL}" target=_blank title="mitmproxy, filtered to the outbound HTTP requests of ${i.ID}">requests</a>`:`<a href=# class=mute title="click to capture the outbound HTTP requests of ${i.ID}" onclick="event.preventDefault();if(confirm('Capture outbound requests${i.PID?' and restart '+i.ID:''}?'))act('mitm','${i.ID}')">requests</a>`].join(' · '),
   (i.PID?`<button onclick="act('stop','${i.ID}')">stop</button><button onclick="act('restart','${i.ID}')">restart</button>`:`<button onclick="act('start','${i.ID}')">start</button>`)
   +`<details class=menu onclick="event.stopPropagation()"><summary title="more actions">⋯</summary><div>`
-  +(i.SDK?`<button title="stop the embedding-sdk-playground for ${i.ID}" onclick="act('sdk','${i.ID}')">stop sdk playground</button>`:`<button title="start the embedding-sdk-playground against ${i.ID} (first start runs npm install)" onclick="act('sdk','${i.ID}')">start sdk playground</button>`)
+  +(i.SDK?`<button title="stop the SDK playground for ${i.ID}" onclick="act('sdk','${i.ID}')">stop sdk playground</button>`:`<button title="start the SDK playground against ${i.ID} (first start runs npm install)" onclick="act('sdk','${i.ID}')">start sdk playground</button>`)
   +`<button title="toggle OpenTelemetry tracing: a span per request/job and per JDBC statement, viewed in Jaeger (restarts)" onclick="if(confirm('Turn tracing ${i.Profiling?'off':'on'}${i.PID?' and restart '+i.ID:''}?'))act('profile','${i.ID}')">${i.Profiling?'tracing off':'tracing on'}</button>`
   +`<button title="toggle mitmproxy: the outbound HTTP requests of ${i.ID}, with headers and bodies (restarts)" onclick="if(confirm('Turn request capture ${i.Mitm?'off':'on'}${i.PID?' and restart '+i.ID:''}?'))act('mitm','${i.ID}')">${i.Mitm?'request capture off':'request capture on'}</button>`
   +`<hr><button onclick="if(confirm('Reset DB of ${i.ID}?'))act('reset','${i.ID}')">reset DB</button>`
@@ -77,6 +76,6 @@ if(localStorage[LW])setW(localStorage[LW]);
 $('gutter').onpointerdown=e=>{e.preventDefault();const g=$('gutter');g.classList.add('drag');g.setPointerCapture(e.pointerId);
  g.onpointermove=ev=>{const w=Math.max(240,Math.min(ev.clientX-16,innerWidth-360))+'px';setW(w);localStorage[LW]=w};
  g.onpointerup=()=>{g.classList.remove('drag');g.onpointermove=g.onpointerup=null}};
-select('mbp',false);// a hidden tab must not poll: each /api/state runs git status on every dev worktree
+select('mbp',false);// a hidden tab must not poll: each /api/state runs lsof and ps for every instance
 setInterval(()=>document.hidden||refresh(),4000);document.addEventListener('visibilitychange',()=>document.hidden||refresh());
 </script>

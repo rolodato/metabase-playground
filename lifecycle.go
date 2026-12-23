@@ -104,14 +104,13 @@ func sessionSecret(iid string) string {
 
 // instanceJavaOpts is every JVM flag an instance is started with. One builder, so
 // `mbp <id> env` and the dashboard's env button show the command startInstance actually
-// runs; they drifted when the socket REPL flag was added to only one of them.
+// runs.
 func instanceJavaOpts(iid string) []string {
 	out := append([]string{}, JAVA_OPTS...)
 	out = append(out, otelArgs(iid)...)
 	if mitmOn(iid) {
 		out = append(out, mitmJavaOpts(iid)...)
 	}
-	out = append(out, replJavaOpts(iid)...)
 	return out
 }
 
@@ -177,7 +176,7 @@ func instanceEnvText(iid string) string {
 		java = "java"
 	}
 	cmd := append([]string{java}, instanceJavaOpts(iid)...)
-	cmd = append(cmd, "-jar", instanceJar(iid)) // not resolveJar: while the instance launches, that waits for its download or build
+	cmd = append(cmd, "-jar", instanceJar(iid)) // not resolveJar: while the instance launches, that waits for its download
 	return envLines(env) + "\n# command\n" + strings.Join(cmd, " ") + "\n"
 }
 
@@ -283,7 +282,7 @@ func waitReady(iid string, port int, timeout time.Duration) {
 
 func startInstance(iid string, doOpen bool) {
 	checkID(iid)
-	if instancePID(iid) == 0 { // before the download or build of the jar
+	if instancePID(iid) == 0 { // before the download of the jar
 		requirePremiumToken(iid)
 	}
 	jar := resolveJar(iid)
@@ -303,7 +302,6 @@ func startInstance(iid string, doOpen bool) {
 		if len(gw) > 0 {
 			jaegerEnsure()
 		}
-		rp := replJavaOpts(iid)
 		extra := ""
 		if len(gw) > 0 {
 			extra += ", tracing->jaeger"
@@ -314,9 +312,6 @@ func startInstance(iid string, doOpen bool) {
 			extra += ", mitm"
 		}
 
-		if len(rp) > 0 {
-			extra += fmt.Sprintf(", repl:%d", replPort(iid))
-		}
 		logf("Starting metabase-%s from %s (backend:%d%s, git:%s)", iid, filepath.Base(jar), app, extra, gitRepo(iid))
 		argv := append([]string{tool("java", "")}, instanceJavaOpts(iid)...)
 		argv = append(argv, "-jar", jar)
@@ -344,11 +339,6 @@ func stopping(iid string, pid int) bool {
 
 func stopInstance(iid string) {
 	checkID(iid)
-	if pid := readPid(buildPidfile(iid)); pid != 0 {
-		logf("Stopping the build of %s", iid)
-		killTree(pid)
-		killPidfile(buildPidfile(iid), 0)
-	}
 	pidf := filepath.Join(instanceDir(iid), "metabase.pid")
 	if exists(pidf) {
 		logf("Stopping metabase-%s", iid)

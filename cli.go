@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,13 +26,11 @@ import (
 
 const rootLong = `mbp — run versioned Metabase instances natively (no Docker).
 
-An instance id is a major like 60, a major-suffix like 61-2, or a dev instance name.
+An instance id is a major like 60, or a major-suffix like 61-2.
 Browse https://<id>.metabase.localhost: a stopped instance starts on demand, and an
 unknown id shows a create page with a version picker.
 
-A dev instance is a checkout of the Metabase repo run from the EE uberjar it builds,
-named after its branch; from "mbp dev <worktree>" on it behaves like any other
-instance. Remote-sync is always on, read-write on main, against git/<id>.git.
+Remote-sync is always on, read-write on main, against git/<id>.git.
 
 Runtimes: java (>= %s), caddy, mailpit, jaeger, otelcol(-contrib) and node are taken from
 PATH when present, else downloaded into %s. Postgres %s is always the downloaded
@@ -71,13 +68,6 @@ func selftest() {
 		if matchesVersion(t.v, t.prefix) != t.want {
 			fail("matches_version(%s, %q) != %v", t.v, t.prefix, t.want)
 		}
-	}
-	slug := func(n string) string {
-		n = cliWorktreePrefixRE.ReplaceAllString(strings.ToLower(n), "")
-		return strings.Trim(cliDashesRE.ReplaceAllString(cliNonSlugRE.ReplaceAllString(n, "-"), "-"), "-")
-	}
-	if slug("worktree-debug-sync-logs") != "debug-sync-logs" || slug("Feature/Foo_Bar") != "feature-foo-bar" {
-		fail("slug")
 	}
 	for _, v := range []string{"v1.66.2", "v1.66.0.6-beta", "v0.50.0-RC1", "v1.50.0-beta.1"} {
 		for _, id := range []string{"66", "66-2"} {
@@ -133,14 +123,11 @@ func selftest() {
 	selftestTraces()
 	selftestCreated()
 	selftestSettings()
+	selftestGitRepo()
 	fmt.Println("ok")
 }
 
-var (
-	cliWorktreePrefixRE = regexp.MustCompile(`^worktree-`)
-	cliNonSlugRE        = regexp.MustCompile(`[^a-z0-9-]`)
-	cliDashesRE         = regexp.MustCompile(`-+`)
-)
+var ()
 
 // cliJSON and cliFormat are set by the persistent --json and -f/--format flags, honoured by every listing command.
 var (
@@ -295,21 +282,17 @@ func rootCmd() *cobra.Command {
 			func(a []string) { resetInstance(a[0], false) }),
 		idCmd("rm <id>", "stop, drop its app DB, delete instances/<id> and git/<id>.git", cobra.ExactArgs(1),
 			func(a []string) { removeInstance(a[0]) }),
-		idCmd("build <id>", "force a dev instance's uberjar rebuild, restart it if running", cobra.ExactArgs(1),
-			func(a []string) { devRebuild(a[0]) }),
 		idCmd("profile <id> [on|off]", "OpenTelemetry tracing into the shared Jaeger (restarts the instance)",
 			cobra.RangeArgs(1, 2), func(a []string) { profileCmd(a[0], arg(a, 1)) }),
 		idCmd("mitm <id> [on|off]", "show the instance's outbound HTTP requests at https://mitm.metabase.localhost (restarts the instance)",
 			cobra.RangeArgs(1, 2), func(a []string) { mitmCmd(a[0], arg(a, 1)) }),
-		idCmd("repl <id> [on|off]", "a dev instance's socket REPL: no login, so off by default (applied on next start)",
-			cobra.RangeArgs(1, 2), func(a []string) { replCmd(a[0], arg(a, 1)) }),
 		idCmd("env <id>", "print the env vars the instance (would) start with, uncensored: env (mbp env <id>) <cmd>",
 			cobra.ExactArgs(1), func(a []string) { fmt.Print(envLines(instanceEnv(a[0]))) }),
 		idCmd("export <id> [path]", "serialization export", cobra.RangeArgs(1, 2),
 			func(a []string) { doExport(a[0], arg(a, 1)) }),
 		idCmd("import <id> [path]", "serialization import", cobra.RangeArgs(1, 2),
 			func(a []string) { doImport(a[0], or(arg(a, 1), ".")) }),
-		execCmd(), devCmd(), sdkCmd(), upgradeCmd(), restoreCmd(), backupsCmd(), tracesCmd(),
+		execCmd(), sdkCmd(), upgradeCmd(), restoreCmd(), backupsCmd(), tracesCmd(),
 		withIDs(cmd("login <id|url> [email]", "open a JWT login for an instance", cobra.RangeArgs(1, 2),
 			func(a []string) { loginCmd(a[0], or(arg(a, 1), "admin@example.com")) })),
 	)
@@ -381,30 +364,9 @@ func execCmd() *cobra.Command {
 	return c
 }
 
-func devCmd() *cobra.Command {
-	var as string
-	c := cmd("dev [worktree]", "register a Metabase checkout as an instance, build its jar, start it",
-		cobra.MaximumNArgs(1), func(a []string) {
-			if len(a) == 0 {
-				listDev()
-				return
-			}
-			startInstance(devCreateID(a[0], as), false)
-		})
-	c.Long = c.Short + ".\n\nThe id is the branch name as a hostname label with a `worktree-` prefix dropped.\n" +
-		"A backend change rebuilds only the backend (a few minutes); a frontend/ change rebuilds all.\n" +
-		"But a backend edit usually needs no rebuild at all: with \"mbp repl <id> on\" a dev instance runs a Clojure\n" +
-		"socket REPL (port in the start line and the dashboard's env tab), so reload the namespace in the running JVM\n" +
-		"instead -- `nc localhost <port>` then (load-file \"<worktree>/src/metabase/foo.clj\"). State\n" +
-		"captured at startup (Quartz jobs, the route handler, pools, defsetting) still needs a rebuild.\n" +
-		"With no worktree, lists dev instances with branch, hash, dirty files and jar staleness."
-	c.Flags().StringVar(&as, "as", "", "instance id to use instead of the branch name")
-	return c
-}
-
 func upgradeCmd() *cobra.Command {
 	var dryRun, yes bool
-	c := idCmd("upgrade <id> <version>", "change a release instance's version (up or down), showing the migrations first",
+	c := idCmd("upgrade <id> <version>", "change an instance's version (up or down), showing the migrations first",
 		cobra.ExactArgs(2), func(a []string) { upgradeInstance(a[0], a[1], dryRun, yes) })
 	c.Long = c.Short + ".\n\nThe target jar's own Liquibase lists what it will run at start and which changelog rows it " +
 		"does not know. A downgrade runs the current jar's `migrate down` until it knows them all. The app DB is " +
@@ -461,7 +423,7 @@ func tracesCmd() *cobra.Command {
 
 func sdkCmd() *cobra.Command {
 	var version string
-	c := idCmd("sdk <id> [stop]", "embedding-sdk-playground (detached) at https://sdk-<id>.metabase.localhost",
+	c := idCmd("sdk <id> [stop]", "an embedding SDK example app (detached) at https://sdk-<id>.metabase.localhost",
 		cobra.RangeArgs(1, 2), func(a []string) {
 			if arg(a, 1) == "stop" {
 				sdkStop(a[0])
@@ -469,8 +431,8 @@ func sdkCmd() *cobra.Command {
 				sdkStart(a[0], version, true)
 			}
 		})
-	c.Long = c.Short + ".\n\nMBP_SDK_PLAYGROUND=<dir> uses a local checkout (symlinked, hot-reloads) " +
-		"instead of fetching upstream."
+	c.Long = c.Short + ".\n\nMBP_SDK_PLAYGROUND=<dir> uses your own playground (symlinked, hot-reloads) " +
+		"instead of the one in mbp: a Vite app with its SSO server in src/server/server.ts."
 	c.Flags().StringVar(&version, "sdk-version", "", "SDK version to use instead of the instance's major")
 	return c
 }
@@ -541,24 +503,6 @@ func instanceState(i Instance) string {
 
 func listInstances([]string) {
 	cliOut(instancesList(), func(i Instance) []string { return []string{i.ID, i.Version, instanceState(i)} })
-}
-
-// DevInstance is a row of `mbp dev`: the instance and its worktree's status.
-type DevInstance struct {
-	Instance
-	DevStatus
-}
-
-func listDev() {
-	var rows []DevInstance
-	for _, i := range instancesList() {
-		if i.Dev {
-			rows = append(rows, DevInstance{i, devStatus(i.ID)})
-		}
-	}
-	cliOut(rows, func(d DevInstance) []string {
-		return []string{d.ID, d.Version, strings.Fields(instanceState(d.Instance))[0], d.Worktree}
-	})
 }
 
 // versionsCmd lists downloaded jars, or with --all every published version (downloaded ones keep their size).
@@ -673,17 +617,6 @@ func listTools([]string) {
 	cliOut(rows, func(t Tool) []string { return []string{t.Name, t.Path} })
 }
 
-func devRebuild(iid string) {
-	if !isDev(iid) {
-		fail("%s runs a released jar; only dev instances (mbp dev <worktree>) are built", iid)
-	}
-	devBuild(iid, true)
-	if instancePID(iid) != 0 {
-		stopInstance(iid)
-		startInstance(iid, false)
-	}
-}
-
 func profileCmd(iid, onOff string) {
 	switch onOff {
 	case "on", "off":
@@ -707,21 +640,6 @@ func mitmCmd(iid, onOff string) {
 		fmt.Println(map[bool]string{true: "on — " + mitmURL(iid), false: "off"}[mitmOn(iid)])
 	default:
 		fail("usage: mbp mitm <id> [on|off]")
-	}
-}
-
-func replCmd(iid, onOff string) {
-	switch onOff {
-	case "on", "off":
-		setRepl(iid, onOff == "on")
-	case "":
-		if replOn(iid) {
-			fmt.Printf("on — nc localhost %d\n", replPort(iid))
-		} else {
-			fmt.Println("off")
-		}
-	default:
-		fail("usage: mbp repl <id> [on|off]")
 	}
 }
 

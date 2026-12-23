@@ -150,12 +150,8 @@ var (
 	// registry tags/list gives the whole history in one call; Docker Hub's own tag API stops after 1000 tags.
 	DOCKER_REPOS = map[string]string{"ee": "metabase/metabase-enterprise", "oss": "metabase/metabase"}
 
-	TAG_RE    = regexp.MustCompile(`^v[01](\.\d+)+(-beta|-rc\d*)?$`) // skips `latest`, `v1.66.x`, `v1.64-lts`
-	ID_RE     = regexp.MustCompile(`^[0-9]+(-[0-9]+)?$`)             // release instances: a major, or major-suffix
-	DEV_ID_RE = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)      // dev instances: a branch slug, also a hostname label
-	COMMANDS  = set("help", "-h", "--help", "selftest", "serve", "ui", "ls", "versions", "available", "download",
-		"down", "stop", "pg", "tools", "sdk", "login", "token", "dev", "jwt", "mailpit",
-		"jaeger", "mitm", "sdk-api")
+	TAG_RE = regexp.MustCompile(`^v[01](\.\d+)+(-beta|-rc\d*)?$`) // skips `latest`, `v1.66.x`, `v1.64-lts`
+	ID_RE  = regexp.MustCompile(`^[0-9]+(-[0-9]+)?$`)             // release instances: a major, or major-suffix
 
 	JAEGER_UI = envInt("MBP_JAEGER_PORT", 16686) // Jaeger UI + query API (one shared Jaeger for every instance)
 	OTLP_HTTP = envInt("MBP_OTLP_PORT", 4318)    // OTLP/HTTP receiver Metabase's SDK and the Java agent export to: an otelcol-contrib

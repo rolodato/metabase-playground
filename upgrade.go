@@ -105,9 +105,6 @@ func confirm(q string) bool {
 // upgradeInstance moves a release instance to `target`, up or down, after showing what the target jar's Liquibase
 // will do to the app DB and asking. Down runs the current jar's `migrate down` once, after showing its plan.
 func upgradeInstance(iid, target string, dryRun, yes bool) {
-	if isDev(iid) {
-		fail("%s is a dev instance; it has no version to change", iid)
-	}
 	if !instVersionRE.MatchString(target) {
 		fail("bad version %q (expected like v1.65.8 or v1.66.0.6-beta)", target)
 	}
@@ -271,9 +268,6 @@ func removeBackups(names []string) {
 // given) becomes the app DB again, on the version it was made on. The backup is renamed, not copied, so
 // repeated restores walk back through repeated upgrades.
 func restoreInstance(iid, which string, yes bool) {
-	if isDev(iid) {
-		fail("%s is a dev instance; upgrade makes no backups of it", iid)
-	}
 	bs := backupsOf(iid)
 	i := slices.IndexFunc(bs, func(b Backup) bool { return which == "" || which == b.Version || which == b.DB })
 	if i < 0 {

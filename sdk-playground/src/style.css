@@ -1,0 +1,64 @@
+body {
+  margin: 0;
+  font: 14px system-ui;
+}
+#root {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  height: 100vh;
+}
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border-right: 1px solid #ddd;
+  overflow: auto;
+}
+nav h1 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+nav button {
+  font: inherit;
+  text-align: left;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+nav button:hover {
+  background: #f3f3f3;
+}
+nav button[aria-current="true"] {
+  background: #e8f1fc;
+  color: #1f6fc0;
+  font-weight: 600;
+}
+nav form {
+  margin: 16px 0 8px;
+}
+nav input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 6px;
+  font: inherit;
+}
+nav code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: #f3f3f3;
+  border-radius: 6px;
+}
+main {
+  overflow: auto;
+}
+.error {
+  color: #c33;
+  padding: 16px;
+  white-space: pre-wrap;
+}

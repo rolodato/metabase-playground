@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,7 +53,6 @@ func atoi0(s string) int {
 // and the same names are what -f templates and the dashboard JS use.
 type Instance struct {
 	ID, Version string
-	Dev         bool
 	PID, Port   int
 	URL         string
 	Healthy     bool
@@ -67,7 +65,6 @@ type Instance struct {
 	SDK         bool
 	SDKURL      string
 	GitRepo     string
-	Worktree    string `json:",omitempty"` // dev instances only
 	RSSMB       int    `json:",omitempty"` // only while running, and not on Windows
 	Uptime      string `json:",omitempty"`
 }
@@ -107,16 +104,7 @@ func instancesList() []Instance {
 	for _, e := range ents {
 		ids = append(ids, e.Name())
 	}
-	sort.SliceStable(ids, func(a, b int) bool { // release instances first, then dev, each by name
-		da, db := isDev(ids[a]), isDev(ids[b])
-		if da != db {
-			return !da
-		}
-		return ids[a] < ids[b]
-	})
-	// One row costs several subprocesses (lsof, ps, and for a dev instance five git calls, of which
-	// `status --untracked-files=all` on the Metabase worktree is ~0.3 s), so build them concurrently:
-	// the dashboard polls this and serial rows made it ~1 s.
+	// One row costs several subprocesses (lsof, ps), so build them concurrently: the dashboard polls this.
 	rows := make([]*Instance, len(ids))
 	var wg sync.WaitGroup
 	for i, iid := range ids {
@@ -146,12 +134,9 @@ func instancesList() []Instance {
 }
 
 // instanceRow is one dashboard/`ls` row. It costs several subprocesses and can fail
-// outright (a dev instance whose worktree is gone), so instancesList calls it under catch().
+// outright, so instancesList calls it under catch().
 func instanceRow(iid string) Instance {
 	row := instanceRowStub(iid, instanceVersion(iid, false))
-	if row.Dev { // here, not in the stub: it reads a file
-		row.Worktree = worktreeOf(iid)
-	}
 	row.PID = instancePID(iid)
 	row.Stopping = stopping(iid, row.PID)
 	row.Healthy = healthOf(iid) && row.PID != 0 && !row.Stopping // HEALTH is up to 5 s old
@@ -170,7 +155,7 @@ func instanceRow(iid string) Instance {
 // instanceRowStub is a row built only from pure string/hash work that cannot fail. The fallback when instanceRow does.
 func instanceRowStub(iid, version string) Instance {
 	app := instancePort(iid)
-	return Instance{ID: iid, Version: version, Dev: isDev(iid), Port: app, URL: instanceURL(iid),
+	return Instance{ID: iid, Version: version, Port: app, URL: instanceURL(iid),
 		GitRepo: filepath.Join(HOME, "git/"+iid+".git")}
 }
 
@@ -279,10 +264,10 @@ func settings() []Setting {
 	}
 
 	sdkSource := "default"
-	if _, ok := os.LookupEnv("MBP_SDK_PLAYGROUND"); ok { // also when empty: that forces the upstream
+	if _, ok := os.LookupEnv("MBP_SDK_PLAYGROUND"); ok { // also when empty: that forces the one in mbp
 		sdkSource = "env"
 	}
-	add("sdk playground", "MBP_SDK_PLAYGROUND", sdkSource, or(SDK_PLAYGROUND_LOCAL, SDK_PLAYGROUND_REPO+" @ "+SDK_PLAYGROUND_REF))
+	add("sdk playground", "MBP_SDK_PLAYGROUND", sdkSource, or(SDK_PLAYGROUND_LOCAL, "the one in mbp"))
 
 	for _, t := range TOOLS {
 		p, source := toolLocal(t[0], t[1])
@@ -325,9 +310,6 @@ func logPath(name string) string {
 	}
 	if validID(name) {
 		return filepath.Join(instanceDir(name), "metabase.log")
-	}
-	if strings.HasPrefix(name, "build-") && validID(name[6:]) {
-		return filepath.Join(instanceDir(name[6:]), "build.log")
 	}
 	return ""
 }

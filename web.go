@@ -331,7 +331,7 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 	if !validID(label) {
 		webSend(w, 404, webFmt(ERR_HTML, map[string]string{
 			"title": fmt.Sprintf("No route for %s.%s", label, DOMAIN),
-			"msg":   "Instance ids look like 65 or 65-1; a dev instance is made with `mbp dev <worktree>`.",
+			"msg":   "Instance ids look like 65 or 65-1.",
 			"ui":    ui}), "text/html; charset=utf-8")
 		return
 	}
@@ -521,15 +521,6 @@ func webPOST(w http.ResponseWriter, r *http.Request) {
 			})
 		},
 		"mitm": func() *webJobRec { return webJob("mitm "+arg, func() { setMitm(arg, !mitmOn(arg)) }) },
-		"build": func() *webJobRec {
-			return webJob("build "+arg, func() {
-				if isDev(arg) {
-					devBuild(arg, true)
-					stopInstance(arg)
-					startInstance(arg, false)
-				}
-			})
-		},
 	}
 	act, ok := actions[cmd]
 	if !ok {

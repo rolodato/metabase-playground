@@ -51,7 +51,6 @@ main() { # a function, so that a download of this script that breaks off runs no
 	ln -sf "$opt/mbp" "$link"
 	echo "Installed $link -> $opt/mbp"
 
-	has git || echo "warning: mbp needs git; install it" >&2
 	[ $os != linux ] || has xz || echo "warning: mbp needs xz; install the package xz-utils or xz" >&2
 	found=$(command -v mbp || true)
 	if [ -z "$found" ]; then
