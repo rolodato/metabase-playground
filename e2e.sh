@@ -44,7 +44,7 @@ case $(uname -s) in
 MINGW* | MSYS*) windows=1 tmp=$(cygpath -m "$tmp") ;; # C:/..., for mbp and what it starts
 *) windows= ;;
 esac
-id=${version#v1.} id=${id%%.*}
+id=default
 state=$tmp/state
 export METABASE_PLAYGROUND_HOME="$state" XDG_DATA_HOME="$tmp/data" # Caddy's CA goes under the latter, on every OS
 finish() {
@@ -79,8 +79,8 @@ else
 	PATH=$tmp/bin:$PATH
 fi
 
-mbp start "$id" "$version"
-login=$(mbp login "$id") # stdout is only the login URL
+mbp start "$version"
+login=$(mbp login) # stdout is only the login URL
 
 # curl resolves *.localhost to loopback itself; trusting only Caddy's root checks its TLS too.
 # --ssl-no-revoke: Windows' Schannel wants a revocation list, which a local CA has not.

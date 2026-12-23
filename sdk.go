@@ -160,7 +160,7 @@ func sdkStart(iid, version string, doOpen bool) {
 	nodeEnsure()
 	sdkDir := filepath.Join(instanceDir(iid), "sdk-playground")
 	if instancePID(iid) == 0 {
-		warnf("metabase-%s is not running; start it with: mbp %s", iid, iid)
+		warnf("metabase-%s is not running; start it with: mbp start -i %s", iid, iid)
 	}
 	sdkPlaygroundPrepare(sdkDir) // may recreate sdkDir, so the node_modules check below comes after it
 	if version == "" && !sdkIsDir(filepath.Join(sdkDir, "node_modules")) {

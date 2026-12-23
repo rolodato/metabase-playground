@@ -103,7 +103,7 @@ func sessionSecret(iid string) string {
 }
 
 // instanceJavaOpts is every JVM flag an instance is started with. One builder, so
-// `mbp <id> env` and the dashboard's env button show the command startInstance actually
+// `mbp env` and the dashboard's env button show the command startInstance actually
 // runs.
 func instanceJavaOpts(iid string) []string {
 	out := append([]string{}, JAVA_OPTS...)
@@ -180,8 +180,8 @@ func instanceEnvText(iid string) string {
 	return envLines(env) + "\n# command\n" + strings.Join(cmd, " ") + "\n"
 }
 
-// envLines is env as sorted KEY=value lines, unquoted, so `env (mbp env <id>) <cmd>` works in fish
-// (one arg per line) and `env $(mbp env <id>) <cmd>` in sh while no value has a space.
+// envLines is env as sorted KEY=value lines, unquoted, so `env (mbp env) <cmd>` works in fish
+// (one arg per line) and `env $(mbp env) <cmd>` in sh while no value has a space.
 func envLines(env map[string]string) string {
 	keys := make([]string, 0, len(env))
 	for k := range env {
@@ -230,11 +230,8 @@ func setHealth(m map[string]bool) {
 func watchHealth() {
 	for {
 		m := map[string]bool{}
-		ents, _ := os.ReadDir(filepath.Join(HOME, "instances"))
-		for _, e := range ents {
-			if iid := e.Name(); validID(iid) {
-				m[iid] = instancePID(iid) != 0 && healthy(lcAppPort(iid))
-			}
+		for _, iid := range instanceIDs() {
+			m[iid] = instancePID(iid) != 0 && healthy(lcAppPort(iid))
 		}
 		setHealth(m)
 		time.Sleep(5 * time.Second)
@@ -283,7 +280,7 @@ func waitReady(iid string, port int, timeout time.Duration) {
 func startInstance(iid string, doOpen bool) {
 	checkID(iid)
 	if instancePID(iid) == 0 { // before the download of the jar
-		requirePremiumToken(iid)
+		requirePremiumToken(iid, instanceVersion(iid))
 	}
 	jar := resolveJar(iid)
 	app := instancePort(iid)
@@ -324,9 +321,9 @@ func startInstance(iid string, doOpen bool) {
 	}
 	logf("Waiting for metabase-%s to be healthy...", iid)
 	waitHealth(iid, app)
-	waitReady(iid, app, 0) // started means SSO works: `mbp login <id>` right after must not hit "SSO has not been enabled"
+	waitReady(iid, app, 0) // started means SSO works: `mbp login` right after must not hit "SSO has not been enabled"
 	logf("metabase-%s is ready at %s", iid, instanceURL(iid))
-	if doOpen { // the dashboard's start and reset; no login: Metabase shows home or its login page (`mbp login <id>` logs in)
+	if doOpen { // the dashboard's start and reset; no login: Metabase shows home or its login page (`mbp login` logs in)
 		openURL(instanceURL(iid))
 	}
 }
@@ -363,7 +360,7 @@ func resetInstance(iid string, doOpen bool) {
 	if wasRunning {
 		startInstance(iid, doOpen)
 	} else {
-		logf("DB reset. Start with: mbp %s", iid)
+		logf("DB reset. Start with: mbp start -i %s", iid)
 	}
 }
 

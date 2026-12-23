@@ -26,11 +26,11 @@ func premiumToken(iid string) string {
 }
 
 // requirePremiumToken stops an EE start that cannot succeed: without a token, Metabase refuses config.yml and exits.
-func requirePremiumToken(iid string) {
-	if premiumToken(iid) != "" || editionOf(instanceVersion(iid, true)) == "oss" {
+func requirePremiumToken(iid, version string) {
+	if premiumToken(iid) != "" || editionOf(version) == "oss" {
 		return
 	}
-	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> --instance %s` for this one, "+
+	fail("metabase-%s needs a premium token: `mbp token <token>` for all instances, `mbp token <token> -i %s` for this one, "+
 		"or MB_PREMIUM_EMBEDDING_TOKEN", iid, iid)
 }
 
@@ -70,7 +70,7 @@ func selftestPremium() {
 	mkdirAll(instanceDir("66"))
 	writeFile(filepath.Join(instanceDir("66"), "version"), "v1.66.2\n")
 	expect("")
-	if catch(func() { requirePremiumToken("66") }) == nil {
+	if catch(func() { requirePremiumToken("66", "v1.66.2") }) == nil {
 		fail("premium token: an EE instance may start without one")
 	}
 	must(os.MkdirAll(SECRETS, 0o700))
@@ -80,5 +80,5 @@ func selftestPremium() {
 	expect("env")
 	must(os.WriteFile(instancePremiumFile("66"), []byte("own\n"), 0o600))
 	expect("own")
-	requirePremiumToken("66")
+	requirePremiumToken("66", "v1.66.2")
 }

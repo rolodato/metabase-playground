@@ -108,7 +108,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 	if !instVersionRE.MatchString(target) {
 		fail("bad version %q (expected like v1.65.8 or v1.66.0.6-beta)", target)
 	}
-	current := instanceVersion(iid, false)
+	current := instanceVersion(iid)
 	if current == target {
 		fail("metabase-%s is already on %s", iid, target)
 	}
@@ -124,7 +124,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 	down := current != "" && slices.Compare(versionKey(target), versionKey(current)) < 0
 	targetJar := filepath.Join(HOME, "jars/"+target+".jar")
 	if !exists(targetJar) {
-		downloadJar(target, editionOf(target))
+		downloadJar(target)
 	}
 	var run []changeset
 	if down {
@@ -178,7 +178,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 	stopInstance(iid)
 	logf("Backing up %s to %s", db, backup)
 	pgQuery(fmt.Sprintf(`CREATE DATABASE "%s" TEMPLATE "%s"`, backup, db), "")
-	restore := "to go back: mbp restore " + iid
+	restore := "to go back: mbp restore -i " + iid
 
 	if down {
 		logLine := filepath.Join(instanceDir(iid), "migrate-down.log")
@@ -215,7 +215,7 @@ type Backup struct {
 
 const backupTime = "20060102T150405"
 
-var backupRE = regexp.MustCompile(`^metabase_(\d+(?:_\d+)*)__(v[01](?:_\d+)+)(?:_([A-Za-z]\w*?))?__(\d{8}T\d{6})$`)
+var backupRE = regexp.MustCompile(`^metabase_([a-z0-9]+(?:_[a-z0-9]+)*)__(v[01](?:_\d+)+)(?:_([A-Za-z]\w*?))?__(\d{8}T\d{6})$`)
 
 func backupName(db, version string, t time.Time) string {
 	return fmt.Sprintf("%s__%s__%s", db, strings.NewReplacer(".", "_", "-", "_").Replace(version), t.Format(backupTime))
@@ -271,17 +271,17 @@ func restoreInstance(iid, which string, yes bool) {
 	bs := backupsOf(iid)
 	i := slices.IndexFunc(bs, func(b Backup) bool { return which == "" || which == b.Version || which == b.DB })
 	if i < 0 {
-		fail("metabase-%s has no backup %s(see: mbp backups %s)", iid, strings.TrimLeft(which+" ", " "), iid)
+		fail("metabase-%s has no backup %s(see: mbp backups -i %s)", iid, strings.TrimLeft(which+" ", " "), iid)
 	}
 	b, db := bs[i], instanceDBName(iid)
-	fmt.Printf("metabase-%s: %s -> %s, app DB as of %s\n", iid, instanceVersion(iid, false), b.Version,
+	fmt.Printf("metabase-%s: %s -> %s, app DB as of %s\n", iid, or(instanceVersion(iid), "(removed)"), b.Version,
 		b.Time.Format("2006-01-02 15:04:05"))
 	fmt.Printf("The current %s is dropped: everything changed in it since then is lost.\n", db)
 	if !yes && !confirm("Continue?") {
 		fail("aborted")
 	}
 	if !exists(filepath.Join(HOME, "jars/"+b.Version+".jar")) { // before anything is dropped
-		downloadJar(b.Version, editionOf(b.Version))
+		downloadJar(b.Version)
 	}
 	stopInstance(iid)
 	// The rename is last: until it happens the backup is intact and the same command can run again.

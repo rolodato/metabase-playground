@@ -1,6 +1,6 @@
 package main
 
-// mitm.go — `mbp mitm <id>`: the outbound HTTP(S) requests of the instances, with headers and bodies, in one shared
+// mitm.go — `mbp mitm`: the outbound HTTP(S) requests of the instances, with headers and bodies, in one shared
 // mitmproxy at https://mitm.metabase.localhost. An instance's JVM gets a port of it as its proxy, and a truststore with
 // its CA. mitm.py, which runs in mitmproxy, opens these ports and writes the instance's id on each request.
 

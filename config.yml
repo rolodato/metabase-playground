@@ -73,7 +73,7 @@ config:
     enable-embedding-interactive: true
     enable-embedding-sdk: true
     embedding-app-origins-interactive: "https://full-app-embed.{{ env MBP_HOST }}"
-    # the SDK playground of this instance (`mbp sdk <id>`)
+    # the SDK playground of this instance (`mbp sdk`)
     embedding-app-origins-sdk: "https://sdk-{{ env MBP_ID }}.{{ env MBP_HOST }}"
     # Git remote-sync against a local bare repo, ~/.metabase-playground/git/<id>.git,
     # created by `mbp` on start (MBP_GIT_URL is its file:// URL). Metabase clones

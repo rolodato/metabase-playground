@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,11 +64,6 @@ func uiStop() {
 	for i := 0; i < 50 && portInUse(UI_PORT); i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-func createAndStart(iid, version string) {
-	pinVersion(iid, version)  // first: the instance (and its log) exists while the jar downloads, so the dashboard shows a row with the ↓ progress instead of nothing
-	startInstance(iid, false) // resolveJar downloads the jar on demand
 }
 
 // --- web UI ------------------------------------------------------------------------
@@ -176,11 +172,6 @@ func webHas(xs []string, x string) bool {
 		}
 	}
 	return false
-}
-
-func webIsDir(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.IsDir()
 }
 
 // webExe is how mbp starts itself again: a detached `serve`, or the re-exec below.
@@ -331,12 +322,12 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 	if !validID(label) {
 		webSend(w, 404, webFmt(ERR_HTML, map[string]string{
 			"title": fmt.Sprintf("No route for %s.%s", label, DOMAIN),
-			"msg":   "Instance ids look like 65 or 65-1.",
+			"msg":   fmt.Sprintf("An instance id has lowercase letters, digits and single hyphens, at most %d, like 66 or my-test. Some names are reserved.", maxID),
 			"ui":    ui}), "text/html; charset=utf-8")
 		return
 	}
-	iexists := webIsDir(instanceDir(label))
-	if r.Method == "POST" && r.RequestURI == "/__mbp/create" {
+	iexists := instanceExists(label)
+	if r.Method == "POST" && r.RequestURI == "/__mbp/create" && !iexists {
 		n, _ := strconv.Atoi(r.Header.Get("Content-Length"))
 		body := make([]byte, n)
 		io.ReadFull(r.Body, body)
@@ -348,7 +339,12 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 		}
 		version, _ := url.PathUnescape(form["version"])
 		if !jobRunning("create " + label) {
-			runJob("create "+label, func() { createAndStart(label, version) })
+			// Pinned first: the instance (and its log) exists while the jar downloads, so the dashboard shows its progress.
+			if err := catch(func() { requirePremiumToken(label, version); pinVersion(label, version) }); err != nil {
+				webSend(w, 400, webErrHTML("metabase-"+label+" was not created", html.EscapeString(err.Error())), "text/html; charset=utf-8")
+				return
+			}
+			runJob("create "+label, func() { startInstance(label, false) })
 		}
 		w.Header().Set("Location", "/")
 		w.WriteHeader(303)
@@ -374,7 +370,7 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 			webSendJSON(w, 503, map[string]string{"status": status})
 			return
 		}
-		version := instanceVersion(label, false)
+		version := instanceVersion(label)
 		if version == "" {
 			version = "…"
 		}
@@ -385,31 +381,34 @@ func webServeInstanceHost(w http.ResponseWriter, r *http.Request, label string) 
 		webSendJSON(w, 404, map[string]string{"error": "no instance " + label})
 		return
 	}
-	major := instanceMajor(label)
-	var ready []string
+	ready := map[string]bool{}
 	for _, j := range jars() {
-		if j.Ready && j.Major == major {
-			ready = append(ready, j.Version)
+		ready[j.Version] = j.Ready
+	}
+	vs := remoteVersions("")
+	for v, ok := range ready {
+		if ok && !webHas(vs, v) {
+			vs = append(vs, v)
 		}
 	}
-	var remote []string
-	for _, v := range remoteVersions("") {
-		if majorOf(v) == major && !webHas(ready, v) {
-			remote = append(remote, v)
-		}
-	}
+	slices.SortFunc(vs, func(a, b string) int { return slices.Compare(versionKey(b), versionKey(a)) })
+	// 66 and 66-2 offer the newest 66 first, any other id the newest release
+	ee := slices.DeleteFunc(slices.Clone(vs), func(v string) bool { return editionOf(v) != "ee" })
+	major, _, _ := strings.Cut(label, "-")
+	selected := or(newestMatch(ee, major), newestMatch(ee, ""))
 	opts := ""
-	for _, v := range ready {
-		opts += "<option>" + v + "</option>"
-	}
-	for _, v := range remote {
-		opts += fmt.Sprintf(`<option value="%s">%s (download)</option>`, v, v)
+	for _, v := range vs {
+		attr, note := "", " (download)"
+		if v == selected {
+			attr = " selected"
+		}
+		if ready[v] {
+			note = ""
+		}
+		opts += fmt.Sprintf(`<option value="%s"%s>%s%s</option>`, v, attr, v, note)
 	}
 	if opts == "" {
-		webSend(w, 404, webFmt(ERR_HTML, map[string]string{
-			"title": fmt.Sprintf("No Metabase %d.x exists", major),
-			"msg":   "No published version found for that major.",
-			"ui":    ui}), "text/html; charset=utf-8")
+		webSend(w, 502, webErrHTML("No Metabase versions found", "Docker Hub does not answer, and no version is downloaded."), "text/html; charset=utf-8")
 		return
 	}
 	webSend(w, 200, webFmt(CREATE_HTML, map[string]string{"iid": label, "options": opts, "ui": ui}), "text/html; charset=utf-8")
@@ -427,10 +426,10 @@ func webGET(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/log/"):
 		webStreamLog(w, r, p[len("/api/log/"):])
 		return
-	case strings.HasPrefix(p, "/api/config/") && validID(p[len("/api/config/"):]):
+	case strings.HasPrefix(p, "/api/config/") && instanceExists(p[len("/api/config/"):]):
 		webSend(w, 200, readFile(instanceConfig(p[len("/api/config/"):])), "text/plain; charset=utf-8")
 		return
-	case strings.HasPrefix(p, "/api/env/") && validID(p[len("/api/env/"):]):
+	case strings.HasPrefix(p, "/api/env/") && instanceExists(p[len("/api/env/"):]):
 		webSend(w, 200, instanceEnvText(p[len("/api/env/"):]), "text/plain; charset=utf-8")
 		return
 	case p == "/traces":
@@ -483,12 +482,12 @@ func webPOST(w http.ResponseWriter, r *http.Request) {
 			webSendJSON(w, 409, map[string]string{"error": arg + " is already downloading"})
 			return
 		}
-		job := webJob("download "+arg, func() { downloadJar(arg, "ee") })
+		job := webJob("download "+arg, func() { downloadJar(arg) })
 		webSendJSON(w, 202, map[string]any{"ok": true, "job": job.ID})
 		return
 	}
-	if !validID(arg) {
-		webSendJSON(w, 404, map[string]string{"error": "not found"})
+	if !instanceExists(arg) {
+		webSendJSON(w, 404, map[string]string{"error": "no instance " + arg})
 		return
 	}
 	if cmd == "config" {

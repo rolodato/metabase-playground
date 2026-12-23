@@ -18,10 +18,12 @@ pre{margin:0;background:#111;color:#ccc;padding:10px;height:calc(100vh - 80px);m
 #logtitle{display:flex;justify-content:space-between;align-items:center}#tabs button{margin-left:6px}#tabs button.cur{font-weight:700;text-decoration:underline}
 #inst tr{cursor:pointer}#inst tr.sel td{background:rgba(80,158,227,.15)}#svc tr{cursor:pointer}
 .mute{color:var(--mute)}a.mute:hover{color:var(--fg)}.copy{cursor:copy;border-bottom:1px dotted var(--mute)}.err{color:var(--bad)}.ok{color:var(--ok)}
+#new{margin:8px 0}#new input{font:inherit;font-size:12px;padding:2px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line)}
 ul{margin:0;padding-left:18px}li{margin:2px 0}
 </style>
 <div style="overflow-x:auto">
 <h2>Instances</h2><table id=inst></table>
+<form id=new onsubmit="event.preventDefault();location.href='https://'+$('newid').value+'.'+location.host"><input id=newid aria-label="id of the new instance" placeholder="new instance id" required maxlength=18 pattern="[a-z0-9]+(-[a-z0-9]+)*" title="lowercase letters, digits and single hyphens"> <button>new instance…</button></form>
 <div id=svcs hidden><h2>Services</h2><table id=svc></table></div>
 </div>
 <div id=gutter></div>

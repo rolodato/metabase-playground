@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,15 +25,26 @@ var (
 	instSplitRE   = regexp.MustCompile(`[.-]`)
 )
 
+// RESERVED are the ids whose hostname, Caddy route ("mbp-<id>") or log name is mbp's own.
+var RESERVED = set("jwt", "mailpit", "jaeger", "mitm", "ui", "catchall", "loopback", "pg", "otelcol", "mbp")
+
+// maxID keeps backupName within the 63 bytes that Postgres silently cuts a name to.
+const maxID = 18
+
 func validID(iid string) bool {
-	return ID_RE.MatchString(iid)
+	return ID_RE.MatchString(iid) && len(iid) <= maxID && !RESERVED[iid] &&
+		!strings.HasPrefix(iid, "sdk-") && !strings.HasPrefix(iid, "api-") // sdk-<id> and sdk-api-<id> are hostnames
 }
 
 func checkID(iid string) {
-	if validID(iid) {
-		return
+	if !validID(iid) {
+		fail("invalid instance id: %q (lowercase letters, digits and single hyphens, at most %d; some names are reserved)", iid, maxID)
 	}
-	fail("invalid instance id: %s (expected like 66 or 66-2)", iid)
+}
+
+// instanceExists is whether the instance was created: its directory alone can also hold a token saved before that.
+func instanceExists(iid string) bool {
+	return validID(iid) && exists(filepath.Join(instanceDir(iid), "version"))
 }
 
 // instancePort hashes the id into the 4000+ range;
@@ -130,8 +140,7 @@ func instanceDir(iid string) string { return filepath.Join(HOME, "instances/"+ii
 func instanceDBName(iid string) string { return "metabase_" + strings.ReplaceAll(iid, "-", "_") }
 
 func instanceMajor(iid string) int {
-	n, _ := strconv.Atoi(strings.Split(iid, "-")[0])
-	return n
+	return majorOf(instanceVersion(iid))
 }
 
 func instanceURL(iid string) string { return fmt.Sprintf("https://%s.%s", iid, uiHost()) }
@@ -203,38 +212,26 @@ func jarProps(jar string) map[string]string {
 	return props
 }
 
-// instanceVersion is the pinned version from instances/<id>/version. It infers the latest downloaded
-// jar of the id's major when the file is missing; "" if nothing is downloaded.
-func instanceVersion(iid string, create bool) string {
-	vf := filepath.Join(instanceDir(iid), "version")
-	if exists(vf) {
-		return strings.TrimSpace(readFile(vf))
+// instanceVersion is the pinned version from instances/<id>/version, "" for an instance that does not exist.
+func instanceVersion(iid string) string {
+	if !instanceExists(iid) {
+		return ""
 	}
-	major := instanceMajor(iid)
-	cands := []string{}
-	for _, j := range jars() {
-		if j.Major == major && j.Ready {
-			cands = append(cands, j.Version)
-		}
-	}
-	slices.SortFunc(cands, func(a, b string) int { return slices.Compare(versionKey(a), versionKey(b)) })
-	version := ""
-	if len(cands) > 0 {
-		version = cands[len(cands)-1]
-	} else if create {
-		version = latestVersion(major, "ee")
-	}
-	// Only a create pins: a read (the dashboard's poll) racing removeInstance's RemoveAll would recreate the dir.
-	if version != "" && create {
-		pinVersion(iid, version)
-	}
-	return version
+	return strings.TrimSpace(readFile(filepath.Join(instanceDir(iid), "version")))
 }
 
+// pinVersion sets the version of an instance, and so creates it when it does not exist.
 func pinVersion(iid, version string) {
 	checkID(iid)
 	if !instVersionRE.MatchString(version) {
 		fail("bad version %q (expected like v1.65.8 or v1.66.0.6-beta)", version)
+	}
+	if !instanceExists(iid) {
+		for _, other := range instanceIDs() { // two ids can hash to one port
+			if other != iid && instancePort(other) == instancePort(iid) {
+				fail("%s would use the same port as %s; choose another id", iid, other)
+			}
+		}
 	}
 	mkdirAll(filepath.Join(instanceDir(iid), "plugins"))
 	writeFile(filepath.Join(instanceDir(iid), "version"), version+"\n")
@@ -243,7 +240,7 @@ func pinVersion(iid, version string) {
 
 // instanceJar is the jar an instance runs, whether or not it exists yet (no download).
 func instanceJar(iid string) string {
-	version := instanceVersion(iid, false)
+	version := instanceVersion(iid)
 	if version == "" {
 		return ""
 	}
@@ -251,13 +248,13 @@ func instanceJar(iid string) string {
 }
 
 func resolveJar(iid string) string {
-	version := instanceVersion(iid, true)
+	version := instanceVersion(iid)
 	if version == "" {
-		fail("no published Metabase version found for major %d", instanceMajor(iid))
+		fail("no instance %s; to create it: mbp start -i %s", iid, iid)
 	}
 	j := filepath.Join(HOME, "jars/"+version+".jar")
 	if !exists(j) {
-		downloadJar(version, "ee") // jars are a cache; fetch on demand
+		downloadJar(version) // jars are a cache; fetch on demand
 	}
 	return j
 }

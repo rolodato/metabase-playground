@@ -6,9 +6,9 @@ A CLI and web UI to deploy, manage, and inspect Metabase instances on your machi
 - **Automatic downloads**: `mbp` downloads Java, PostgreSQL, and other dependencies when it needs them.
 - **Ready to test**: SSO, email, embedding, HTTPS, and test accounts are set up out of the box, so you can try every feature that your token includes.
 - **Git sync included**: Each instance syncs with its own local Git repo, so you can test [remote sync](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync) without a GitHub account or an access token.
-- **Many versions at once**: Each instance has its own version, application database, and address, like `https://66.metabase.localhost`.
+- **Many versions at once**: Each instance has its own version, application database, and address, like `https://default.metabase.localhost`.
 - **Built-in inspection**: See the logs, emails, traces, and outgoing HTTP requests of each instance.
-- **Shortcuts for common tasks**: Look up Metabase releases with `mbp versions`, query an application database with `mbp pg sql`, log in as any test account with `mbp login`, or move content between instances with `mbp export` and `mbp import`.
+- **Shortcuts for common tasks**: Look up Metabase releases with `mbp versions`, query an application database with `mbp sql`, log in as any test account with `mbp login`, or move content between instances with `mbp export` and `mbp import`.
 
 ## Quick start
 
@@ -22,10 +22,10 @@ You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase
    mbp token YOUR_TOKEN
    ```
 
-3. Start the latest release of Metabase 66:
+3. Start the latest release of Metabase:
 
    ```sh
-   mbp start 66
+   mbp start
    ```
 
    The first start downloads about 1 GB.
@@ -33,7 +33,7 @@ You'll need a token for a Metabase [Pro or Enterprise plan](https://www.metabase
 4. Open your new Metabase, logged in as an admin:
 
    ```sh
-   mbp login 66
+   mbp login
    ```
 
 When you're done, stop everything with `mbp down`. Your data will still be there the next time you start.
@@ -87,44 +87,56 @@ For PowerShell, add `mbp completion powershell | Out-String | Invoke-Expression`
 
 ## Run multiple instances
 
-The ID of an instance is a major version. To run the same major version more than once, add a suffix:
+Every command works on an instance called `default`. To work on another instance, name it with `--id`, or `-i` for short:
 
 ```sh
-mbp start 65
-mbp start 66
-mbp start 66-2 v1.66.2
+mbp start 65 -i old
+mbp login -i old
+mbp stop -i old
 ```
 
-If you leave out the version, `mbp` picks one for you. If you've already downloaded a release of that major version, `mbp` uses the newest one you have. Otherwise, it downloads the latest release.
+You choose the ID, and it's part of the address: `https://old.metabase.localhost`. An ID can have up to 18 lowercase letters, numbers, and hyphens.
 
-To see your instances, run `mbp ls`. To see which versions you can run, use `mbp versions --all`, or `mbp versions --all 66` for a single major version.
+To run several commands on the same instance, set `MBP_INSTANCE`:
 
-You can also manage your instances in a browser. To open the dashboard, run `mbp ui --open`.
+```sh
+export MBP_INSTANCE=old
+```
+
+To see your instances, run `mbp ls`. You can also manage them in a browser: to open the dashboard, run `mbp ui --open`.
+
+### Choose a version
+
+`mbp start` creates the instance if it doesn't exist yet. To pick its version, add a major version, like `66`, or an exact release, like `v1.66.2`. If you leave out the version, you'll get the latest release.
+
+To move an existing instance to another version, [upgrade it](#test-an-upgrade).
+
+To see which versions you can run, use `mbp versions --all`, or `mbp versions --all 66` for a single major version.
 
 ### Run Metabase OSS
 
 Open-source versions start with `v0` instead of `v1`, and don't need a token:
 
 ```sh
-mbp start 66-3 v0.66.2
+mbp start v0.66 -i oss
 ```
 
-Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://66-3.metabase.localhost` and set up Metabase in your browser.
+Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.metabase.localhost` and set up Metabase in your browser.
 
 ## Test an upgrade
 
 To see which migrations an upgrade would run, without changing anything, add `--dry-run`:
 
 ```sh
-mbp upgrade 65 v1.66.2 --dry-run
+mbp upgrade 66 --dry-run
 ```
 
-To upgrade, run the command without `--dry-run`. `mbp` shows you the migrations and asks before it continues, then backs up the application database and starts the new version. The instance keeps its ID, so 65 would now run Metabase 66.
+To upgrade, run the command without `--dry-run`. `mbp` shows you the migrations and asks before it continues, then backs up the application database and starts the new version.
 
 To undo the upgrade, restore the backup:
 
 ```sh
-mbp restore 65
+mbp restore
 ```
 
 > **You'll lose any changes you made after the upgrade.** Restoring replaces the application database with the backup.
@@ -134,8 +146,8 @@ You can also downgrade with `mbp upgrade`, but only to the previous major versio
 ## See what Metabase is doing
 
 - **Email**: Mailpit catches every email that your instances send. Go to `https://mailpit.metabase.localhost`.
-- **Outgoing requests**: Run `mbp mitm 66 on`, then go to `https://mitm.metabase.localhost` to see the HTTP requests that Metabase makes, with their headers and bodies.
-- **Traces**: Run `mbp profile 66 on`, then go to `https://jaeger.metabase.localhost` to see API requests, background jobs, and the SQL they run.
+- **Outgoing requests**: Run `mbp mitm on`, then go to `https://mitm.metabase.localhost` to see the HTTP requests that Metabase makes, with their headers and bodies.
+- **Traces**: Run `mbp profile on`, then go to `https://jaeger.metabase.localhost` to see API requests, background jobs, and the SQL they run.
 
 Turning request capture or tracing on or off restarts the instance.
 
@@ -143,13 +155,11 @@ These pages ask you to log in to `mbp` first. Run `mbp ui --open`, and you'll be
 
 ### Query the application database
 
-The application database of instance 66 is called `metabase_66`:
-
 ```sh
-PGDATABASE=metabase_66 mbp pg sql "SELECT email FROM core_user"
+mbp sql "SELECT email FROM core_user"
 ```
 
-If you have `psql` installed, you can open a session with `mbp pg psql -d metabase_66`.
+If you have `psql` installed, you can open a session with `mbp pg psql -d metabase_default`. The name of each application database is `metabase_` and the ID, with underscores in place of hyphens.
 
 ## Test Git sync
 
@@ -158,7 +168,7 @@ Remote sync is already on for instances on a Pro or Enterprise plan. `mbp` creat
 To see what Metabase pushed, clone the repo with git:
 
 ```sh
-git clone ~/.metabase-playground/git/66.git
+git clone ~/.metabase-playground/git/default.git
 ```
 
 To test pulling changes into Metabase, commit to your clone and push to `main`.
@@ -168,35 +178,35 @@ To test pulling changes into Metabase, commit to your clone and push to `main`.
 `mbp` includes a small React app that embeds collections, dashboards, and questions with the [modular embedding SDK](https://www.metabase.com/docs/latest/embedding/sdk/introduction). To run the app against an instance:
 
 ```sh
-mbp sdk 66
+mbp sdk
 ```
 
-The app opens at `https://sdk-66.metabase.localhost`, with the version of the SDK that matches your Metabase. To stop the app, run `mbp sdk 66 stop`.
+The app opens at `https://sdk-default.metabase.localhost`, with the version of the SDK that matches your Metabase. To stop the app, run `mbp sdk stop`.
 
 To change the app, copy the [`sdk-playground`](sdk-playground) folder of this repo, and point `mbp` to your copy. The app reloads when you edit a file:
 
 ```sh
-MBP_SDK_PLAYGROUND=~/my-playground mbp sdk 66
+MBP_SDK_PLAYGROUND=~/my-playground mbp sdk
 ```
 
 ## Change the settings of an instance
 
-Each instance on a Pro or Enterprise plan comes with test accounts, an API key, JWT SSO, email, embedding, and remote sync already set up. These settings live in a [Metabase config file](https://www.metabase.com/docs/latest/configuring-metabase/config-file) for each instance: `~/.metabase-playground/instances/66/config.yml`.
+Each instance on a Pro or Enterprise plan comes with test accounts, an API key, JWT SSO, email, embedding, and remote sync already set up. These settings live in a [Metabase config file](https://www.metabase.com/docs/latest/configuring-metabase/config-file) for each instance: `~/.metabase-playground/instances/default/config.yml`.
 
-To change the settings, edit the file, then run `mbp restart 66`. Metabase applies the file every time it starts, so the file overwrites any changes to the same settings in **Admin**.
+To change the settings, edit the file, then run `mbp restart`. Metabase applies the file every time it starts, so the file overwrites any changes to the same settings in **Admin**.
 
 ### Log in as someone else
 
 There are three test accounts: `admin@example.com`, `alice@example.com`, and `bob@example.com`. To log in as Alice:
 
 ```sh
-mbp login 66 alice@example.com
+mbp login alice@example.com
 ```
 
 ### Use a different token for one instance
 
 ```sh
-mbp token YOUR_TOKEN --instance 66
+mbp token YOUR_TOKEN -i old
 ```
 
 `mbp` uses the token of the instance first, then the `MB_PREMIUM_EMBEDDING_TOKEN` environment variable, then the token you saved for all instances. JARs check tokens with the production store, so staging tokens won't work.
@@ -213,33 +223,35 @@ mbp versions --format '{{.Version}}'
 To call the Metabase API as an admin, use the API key that `mbp` generated:
 
 ```sh
-curl -H "X-Api-Key: $(cat ~/.metabase-playground/secrets/api-key)" https://66.metabase.localhost/api/user/current
+curl -H "X-Api-Key: $(cat ~/.metabase-playground/secrets/api-key)" https://default.metabase.localhost/api/user/current
 ```
 
 Some builds of curl, like the one from Nix, ignore the certificates that your system trusts. If curl rejects the certificate, add `--insecure`. The request never leaves your computer.
 
 ## Commands
 
-| Command                          | What it does                                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mbp start ID [VERSION]`         | Start an instance, or create one.                                                                                                           |
-| `mbp stop ID`                    | Stop an instance.                                                                                                                           |
-| `mbp restart ID`                 | Stop an instance, then start it again.                                                                                                      |
-| `mbp login ID [EMAIL]`           | Open an instance, logged in.                                                                                                                |
-| `mbp ls`                         | List your instances.                                                                                                                        |
-| `mbp upgrade ID VERSION`         | Upgrade or downgrade an instance.                                                                                                           |
-| `mbp restore ID`                 | Undo an upgrade.                                                                                                                            |
-| `mbp reset ID`                   | Delete the application database of an instance, and start fresh.                                                                            |
-| `mbp rm ID`                      | Delete an instance and its application database.                                                                                            |
-| `mbp export ID`, `mbp import ID` | Export or import content with serialization.                                                                                                |
-| `mbp versions [PREFIX]`          | List the JARs you've downloaded. Add `--all` for every published version, or `--all --latest` for the newest release of each major version. |
-| `mbp download VERSION`           | Download a JAR without starting it.                                                                                                         |
-| `mbp pg sql STATEMENT`           | Run a SQL statement on the PostgreSQL server.                                                                                               |
-| `mbp pg psql`                    | Open a `psql` session on the PostgreSQL server.                                                                                             |
-| `mbp env ID`                     | Print the environment variables of an instance, including its secrets.                                                                      |
-| `mbp exec ID ARGS`               | Run a Metabase command, like `migrate print`, against the application database of an instance.                                              |
-| `mbp status`                     | Show the services, the downloaded JARs, and every setting of `mbp`.                                                                         |
-| `mbp down`                       | Stop every instance and service.                                                                                                            |
+Commands that work on an instance use `default`, unless you add `-i ID`.
+
+| Command                    | What it does                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mbp start [VERSION]`      | Start an instance, or create one.                                                                                                           |
+| `mbp stop`                 | Stop an instance.                                                                                                                           |
+| `mbp restart`              | Stop an instance, then start it again.                                                                                                      |
+| `mbp login [EMAIL]`        | Open an instance, logged in.                                                                                                                |
+| `mbp ls`                   | List your instances.                                                                                                                        |
+| `mbp upgrade VERSION`      | Upgrade or downgrade an instance.                                                                                                           |
+| `mbp restore`              | Undo an upgrade.                                                                                                                            |
+| `mbp reset`                | Delete the application database of an instance, and start fresh.                                                                            |
+| `mbp rm`                   | Delete an instance and its application database.                                                                                            |
+| `mbp export`, `mbp import` | Export or import content with serialization.                                                                                                |
+| `mbp versions [PREFIX]`    | List the JARs you've downloaded. Add `--all` for every published version, or `--all --latest` for the newest release of each major version. |
+| `mbp download VERSION`     | Download a JAR without starting it.                                                                                                         |
+| `mbp sql STATEMENT`        | Run a SQL statement on the application database of an instance.                                                                             |
+| `mbp pg psql`              | Open a `psql` session on the PostgreSQL server.                                                                                             |
+| `mbp env`                  | Print the environment variables of an instance, including its secrets.                                                                      |
+| `mbp exec ARGS`            | Run a Metabase command, like `migrate print`, against the application database of an instance.                                              |
+| `mbp status`               | Show the services, the downloaded JARs, and every setting of `mbp`.                                                                         |
+| `mbp down`                 | Stop every instance and service.                                                                                                            |
 
 For the full list, run `mbp help`. For the options of a command, add `--help`.
 
@@ -249,6 +261,7 @@ You can change the ports if they conflict with something else on your computer. 
 
 | Variable                   | Default                  | What it sets                    |
 | -------------------------- | ------------------------ | ------------------------------- |
+| `MBP_INSTANCE`             | `default`                | Instance that commands work on  |
 | `METABASE_PLAYGROUND_HOME` | `~/.metabase-playground` | Where `mbp` keeps its files     |
 | `JAVA_OPTS`                | `-Xmx2g`                 | Java options for every instance |
 | `MB_DB_PORT`               | `5432`                   | PostgreSQL port                 |
@@ -283,11 +296,11 @@ If you don't have Caddy on your `PATH`, use the copy in `~/.metabase-playground/
 
 ### The address includes port 8443
 
-`mbp` uses port 443 for HTTPS. If port 443 isn't available, `mbp` uses the first free port from 8443 up, so your address looks like `https://66.metabase.localhost:8443`. To see the addresses of your instances, run `mbp ls`.
+`mbp` uses port 443 for HTTPS. If port 443 isn't available, `mbp` uses the first free port from 8443 up, so your address looks like `https://default.metabase.localhost:8443`. To see the addresses of your instances, run `mbp ls`.
 
 ### An instance won't start
 
-Check the Metabase log at `~/.metabase-playground/instances/66/metabase.log`. If the log says that a feature isn't available, check that your token is valid.
+Check the Metabase log at `~/.metabase-playground/instances/default/metabase.log`. If the log says that a feature isn't available, check that your token is valid.
 
 ## Uninstall mbp
 

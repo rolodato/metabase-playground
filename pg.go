@@ -277,11 +277,11 @@ func pgStop() {
 	run(pgBin("pg_ctl"), "-D", PG_DATA, "-m", "fast", "stop")
 }
 
-// psql is interactive psql from PATH (the managed Postgres ships none); `mbp pg sql <stmt>` works without it.
+// psql is interactive psql from PATH (the managed Postgres ships none); `mbp sql <stmt>` works without it.
 func psql(args ...string) {
 	p, err := exec.LookPath("psql")
 	if err != nil {
-		fail("psql not on PATH; use `mbp pg sql '<statement>'` or install a postgres client")
+		fail("psql not on PATH; use `mbp sql '<statement>'` or install a postgres client")
 	}
 	argv := append([]string{"-h", "localhost", "-p", fmt.Sprint(PG_PORT), "-U", PG_USER}, args...)
 	cmd := exec.Command(p, argv...)

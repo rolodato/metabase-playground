@@ -204,24 +204,51 @@ func remoteVersions(edition string) []string {
 	return uniq
 }
 
-// availableVersions is {major: versions of that major, newest first}, from remoteVersions;
-// latestVersion picks the edition out.
-func availableVersions() map[string][]string {
-	out := map[string][]string{}
-	for _, v := range remoteVersions("") {
-		m := strconv.Itoa(majorOf(v))
-		out[m] = append(out[m], v)
+// resolveVersion turns 66, 66.2 or v0.66 into the newest matching release (EE unless it says v0), and "" into the
+// newest release of all. A prerelease counts only for a prefix that has no release yet. An exact version (v1.66.2)
+// stays as it is. The downloaded jars count too, so it works offline.
+func resolveVersion(what string) string {
+	if instVersionRE.MatchString(what) {
+		return what
 	}
-	return out
-}
-
-func latestVersion(major int, edition string) string {
-	for _, v := range availableVersions()[strconv.Itoa(major)] {
-		if editionOf(v) == edition {
-			return v // newest first, so the first match is the latest patch
+	edition := "ee"
+	if strings.HasPrefix(what, "v0") {
+		edition = "oss"
+	}
+	logf("Looking up the latest %s", strings.TrimSpace("Metabase "+what))
+	vs := remoteVersions(edition)
+	for _, j := range jars() {
+		if j.Ready && j.Edition == edition {
+			vs = append(vs, j.Version)
 		}
 	}
+	if v := newestMatch(vs, what); v != "" {
+		return v
+	}
+	fail("no %s version matches %q (expected like 66, 66.2 or v1.66.2; see: mbp versions -a)", edition, what)
 	return ""
+}
+
+// inEdition makes a version prefix without an edition (66) one of the given edition (v0.66).
+func inEdition(what, edition string) string {
+	if strings.HasPrefix(what, "v") {
+		return what
+	}
+	return map[string]string{"oss": "v0.", "ee": "v1."}[edition] + what
+}
+
+func newestMatch(vs []string, prefix string) string {
+	vs = slices.DeleteFunc(slices.Clone(vs), func(v string) bool { return !matchesVersion(v, prefix) })
+	slices.SortFunc(vs, func(a, b string) int { return slices.Compare(versionKey(b), versionKey(a)) })
+	for _, v := range vs {
+		if !strings.Contains(v, "-") {
+			return v
+		}
+	}
+	if prefix == "" || len(vs) == 0 {
+		return ""
+	}
+	return vs[0]
 }
 
 // JAR_TOTAL: version -> Content-Length in MB of a download running in this process
@@ -254,32 +281,10 @@ func jarDownloading(version string) string {
 	return ""
 }
 
-var jarDigitsRE = regexp.MustCompile(`^\d+$`)
-
 // downloadJar: what = a version like v1.65.8 (edition implied) or a major like 65
 // (latest patch of `edition`). Returns the version it downloaded (or already had).
-func downloadJar(what, edition string) string {
-	if edition == "" {
-		edition = "ee"
-	}
-	var version string
-	if jarDigitsRE.MatchString(what) {
-		logf("Resolving latest %s version for major %s...", edition, what)
-		for _, v := range availableVersions()[what] {
-			if editionOf(v) == edition {
-				version = v
-				break
-			}
-		}
-		if version == "" {
-			fail("could not resolve a %s version for major %s", edition, what)
-		}
-	} else {
-		version = what
-		if !strings.HasPrefix(version, "v") {
-			version = "v" + version
-		}
-	}
+func downloadJar(what string) string {
+	version := resolveVersion(what)
 	url := jarURL(version)
 	mkdirAll(filepath.Join(HOME, "jars"))
 	dest := filepath.Join(HOME, "jars/"+version+".jar")

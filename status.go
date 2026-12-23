@@ -93,24 +93,24 @@ func psInfo(pid int) (rssMB int, uptime string) {
 	return atoi0(f[0]) >> 10, humanEtime(f[1])
 }
 
+func instanceIDs() []string {
+	var ids []string
+	ents, _ := os.ReadDir(filepath.Join(HOME, "instances"))
+	for _, e := range ents {
+		if instanceExists(e.Name()) {
+			ids = append(ids, e.Name())
+		}
+	}
+	return ids
+}
+
 func instancesList() []Instance {
 	out := []Instance{}
-	d := filepath.Join(HOME, "instances")
-	ents, err := os.ReadDir(d)
-	if err != nil {
-		return out
-	}
-	var ids []string
-	for _, e := range ents {
-		ids = append(ids, e.Name())
-	}
+	ids := instanceIDs()
 	// One row costs several subprocesses (lsof, ps), so build them concurrently: the dashboard polls this.
 	rows := make([]*Instance, len(ids))
 	var wg sync.WaitGroup
 	for i, iid := range ids {
-		if !validID(iid) {
-			continue
-		}
 		wg.Add(1)
 		go func(i int, iid string) {
 			defer wg.Done()
@@ -136,7 +136,7 @@ func instancesList() []Instance {
 // instanceRow is one dashboard/`ls` row. It costs several subprocesses and can fail
 // outright, so instancesList calls it under catch().
 func instanceRow(iid string) Instance {
-	row := instanceRowStub(iid, instanceVersion(iid, false))
+	row := instanceRowStub(iid, instanceVersion(iid))
 	row.PID = instancePID(iid)
 	row.Stopping = stopping(iid, row.PID)
 	row.Healthy = healthOf(iid) && row.PID != 0 && !row.Stopping // HEALTH is up to 5 s old
@@ -240,7 +240,7 @@ func settings() []Setting {
 	}
 	num("web ui port", "MBP_UI_PORT", UI_PORT)
 	num("postgres port", "MB_DB_PORT", PG_PORT)
-	str("pg sql database", "PGDATABASE", env("PGDATABASE", "postgres"))
+	str("instance", "MBP_INSTANCE", env("MBP_INSTANCE", "default"))
 	num("smtp port", "MAIL_SMTP_PORT", MAIL_SMTP)
 	num("mailpit port", "MAIL_WEB_PORT", MAIL_WEB)
 	num("jaeger port", "MBP_JAEGER_PORT", JAEGER_UI)
