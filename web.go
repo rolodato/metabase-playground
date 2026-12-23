@@ -253,7 +253,7 @@ func webSendJSON(w http.ResponseWriter, code int, body any) {
 }
 
 // webInstanceHost returns the instance name when this request arrived via the
-// *.metabase.localhost catch-all, else ok=false.
+// *.mbp.localhost catch-all, else ok=false.
 func webInstanceHost(r *http.Request) (string, bool) {
 	host := strings.SplitN(r.Host, ":", 2)[0]
 	if host == DOMAIN || host == "localhost" || host == "127.0.0.1" || !strings.HasSuffix(host, "."+DOMAIN) {

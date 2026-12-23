@@ -6,7 +6,7 @@ A CLI and web UI to deploy, manage, and inspect Metabase instances on your machi
 - **Automatic downloads**: `mbp` downloads Java, PostgreSQL, and other dependencies when it needs them.
 - **Ready to test**: SSO, email, embedding, HTTPS, and test accounts are set up out of the box, so you can try every feature that your token includes.
 - **Git sync included**: Each instance syncs with its own local Git repo, so you can test [remote sync](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync) without a GitHub account or an access token.
-- **Many versions at once**: Each instance has its own version, application database, and address, like `https://default.metabase.localhost`.
+- **Many versions at once**: Each instance has its own version, application database, and address, like `https://default.mbp.localhost`.
 - **Built-in inspection**: See the logs, emails, traces, and outgoing HTTP requests of each instance.
 - **Shortcuts for common tasks**: Look up Metabase releases with `mbp versions`, query an application database with `mbp sql`, log in as any test account with `mbp login`, or move content between instances with `mbp export` and `mbp import`.
 
@@ -95,7 +95,7 @@ mbp login -n old
 mbp stop -n old
 ```
 
-The name is part of the address: `https://old.metabase.localhost`. A name can have up to 18 lowercase letters, numbers, and hyphens.
+The name is part of the address: `https://old.mbp.localhost`. A name can have up to 18 lowercase letters, numbers, and hyphens.
 
 To run several commands on the same instance, set `MBP_INSTANCE`:
 
@@ -121,7 +121,7 @@ Open-source versions start with `v0` instead of `v1`, and don't need a token:
 mbp start v0.66 -n oss
 ```
 
-Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.metabase.localhost` and set up Metabase in your browser.
+Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.mbp.localhost` and set up Metabase in your browser.
 
 ## Test an upgrade
 
@@ -145,9 +145,9 @@ You can also downgrade with `mbp upgrade`, but only to the previous major versio
 
 ## See what Metabase is doing
 
-- **Email**: Mailpit catches every email that your instances send. Go to `https://mailpit.metabase.localhost`.
-- **Outgoing requests**: Run `mbp mitm on`, then go to `https://mitm.metabase.localhost` to see the HTTP requests that Metabase makes, with their headers and bodies.
-- **Traces**: Run `mbp profile on`, then go to `https://jaeger.metabase.localhost` to see API requests, background jobs, and the SQL they run.
+- **Email**: Mailpit catches every email that your instances send. Go to `https://mailpit.mbp.localhost`.
+- **Outgoing requests**: Run `mbp mitm on`, then go to `https://mitm.mbp.localhost` to see the HTTP requests that Metabase makes, with their headers and bodies.
+- **Traces**: Run `mbp profile on`, then go to `https://jaeger.mbp.localhost` to see API requests, background jobs, and the SQL they run.
 
 Turning request capture or tracing on or off restarts the instance.
 
@@ -181,7 +181,7 @@ To test pulling changes into Metabase, commit to your clone and push to `main`.
 mbp sdk
 ```
 
-The app opens at `https://sdk-default.metabase.localhost`, with the version of the SDK that matches your Metabase. To stop the app, run `mbp sdk stop`.
+The app opens at `https://sdk-default.mbp.localhost`, with the version of the SDK that matches your Metabase. To stop the app, run `mbp sdk stop`.
 
 To change the app, copy the [`sdk-playground`](sdk-playground) folder of this repo, and point `mbp` to your copy. The app reloads when you edit a file:
 
@@ -223,7 +223,7 @@ mbp versions --format '{{.Version}}'
 To call the Metabase API as an admin, use the API key that `mbp` generated:
 
 ```sh
-curl -H "X-Api-Key: $(cat ~/.metabase-playground/secrets/api-key)" https://default.metabase.localhost/api/user/current
+curl -H "X-Api-Key: $(cat ~/.metabase-playground/secrets/api-key)" https://default.mbp.localhost/api/user/current
 ```
 
 Some builds of curl, like the one from Nix, ignore the certificates that your system trusts. If curl rejects the certificate, add `--insecure`. The request never leaves your computer.
@@ -296,7 +296,7 @@ If you don't have Caddy on your `PATH`, use the copy in `~/.metabase-playground/
 
 ### The address includes port 8443
 
-`mbp` uses port 443 for HTTPS. If port 443 isn't available, `mbp` uses the first free port from 8443 up, so your address looks like `https://default.metabase.localhost:8443`. To see the addresses of your instances, run `mbp ls`.
+`mbp` uses port 443 for HTTPS. If port 443 isn't available, `mbp` uses the first free port from 8443 up, so your address looks like `https://default.mbp.localhost:8443`. To see the addresses of your instances, run `mbp ls`.
 
 ### An instance won't start
 

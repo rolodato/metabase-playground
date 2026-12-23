@@ -27,7 +27,7 @@ import (
 const rootLong = `mbp — run versioned Metabase instances natively (no Docker).
 
 Commands work on the instance "default"; -n <name> (or MBP_INSTANCE) names another one.
-mbp start creates it when it does not exist. Browse https://<name>.metabase.localhost:
+mbp start creates it when it does not exist. Browse https://<name>.mbp.localhost:
 a stopped instance has a start button, and an unknown name a create page with a version picker.
 
 Remote-sync is always on, read-write on main, against git/<name>.git.
@@ -298,7 +298,7 @@ func rootCmd() *cobra.Command {
 		destroyCmd("rm", "stop, drop its app DB, delete instances/<name> and git/<name>.git", "its app DB, config, logs and git repo", removeInstance),
 		instanceCmd("profile [on|off]", "OpenTelemetry tracing into the shared Jaeger (restarts the instance)",
 			cobra.MaximumNArgs(1), func(iid string, a []string) { profileCmd(iid, arg(a, 0)) }),
-		instanceCmd("mitm [on|off]", "show the instance's outbound HTTP requests at https://mitm.metabase.localhost (restarts the instance)",
+		instanceCmd("mitm [on|off]", "show the instance's outbound HTTP requests at https://mitm.mbp.localhost (restarts the instance)",
 			cobra.MaximumNArgs(1), func(iid string, a []string) { mitmCmd(iid, arg(a, 0)) }),
 		instanceCmd("env", "print the env vars the instance (would) start with, uncensored: env (mbp env) <cmd>",
 			cobra.NoArgs, func(iid string, _ []string) { fmt.Print(envLines(instanceEnv(iid))) }),
@@ -450,7 +450,7 @@ func tracesCmd() *cobra.Command {
 
 func sdkCmd() *cobra.Command {
 	var version string
-	c := instanceCmd("sdk [stop]", "an embedding SDK example app (detached) at https://sdk-<name>.metabase.localhost",
+	c := instanceCmd("sdk [stop]", "an embedding SDK example app (detached) at https://sdk-<name>.mbp.localhost",
 		cobra.MaximumNArgs(1), func(iid string, a []string) {
 			switch arg(a, 0) {
 			case "stop":

@@ -1,6 +1,6 @@
 # Metabase config-file template: `mbp` seeds each instance's copy from it on first
 # start. Every hostname points at the services `mbp` brings up (Postgres, mailpit,
-# Caddy *.metabase.localhost). MB_DB_* and MBP_* are set by mbp;
+# Caddy *.mbp.localhost). MB_DB_* and MBP_* are set by mbp;
 # MBP_PASSWORD and MBP_API_KEY are generated: ~/.metabase-playground/secrets/{password,api-key}.
 # https://www.metabase.com/docs/latest/configuring-metabase/config-file
 version: 1
@@ -54,7 +54,7 @@ config:
     email-smtp-port: 1025
     email-smtp-security: none
     # per-instance sender, so mailpit can be filtered per instance (MBP_ID is set by `mbp`)
-    email-from-address: "{{ env MBP_ID }}@metabase.localhost"
+    email-from-address: "{{ env MBP_ID }}@mbp.localhost"
     # email-smtp-username: ""
     # email-smtp-password: ""
     jwt-enabled: true

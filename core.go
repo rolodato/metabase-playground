@@ -2,10 +2,10 @@
 //
 // Runs versioned Metabase EE/OSS jars as native `java -jar` processes backed by a
 // script-managed Postgres, with mailpit and a bare git repo per instance for
-// remote-sync, routed through Caddy at *.metabase.localhost. Java, Caddy, Mailpit
+// remote-sync, routed through Caddy at *.mbp.localhost. Java, Caddy, Mailpit
 // and Postgres are found on PATH or downloaded into $HOME/bin on demand, where $HOME
 // is the state dir (METABASE_PLAYGROUND_HOME, default ~/.metabase-playground).
-// The web UI lives at https://metabase.localhost and calls this package directly
+// The web UI lives at https://mbp.localhost and calls this package directly
 // (no shelling out), so failures surface as job errors.
 //
 //	mbp help
@@ -140,7 +140,7 @@ var (
 	JAVA_OPTS = append(strings.Fields(env("JAVA_OPTS", "-Xmx2g")),
 		"-Dlog4j2.configurationFile=log4j2.xml,"+filepath.Join(SCRIPT_DIR, "log4j2-mbp.xml"))
 	UI_PORT         = envInt("MBP_UI_PORT", 4098)
-	DOMAIN          = "metabase.localhost"
+	DOMAIN          = "mbp.localhost"
 	HTTPS_PORT_FILE = filepath.Join(HOME, "https-port") // written by caddyListen, removed by `mbp down`
 	UI_ROUTE        = "mbp-ui"
 	CATCHALL        = "mbp-catchall"

@@ -126,7 +126,7 @@ func instanceEnv(iid string) map[string]string {
 		"MB_SESSION_SECRET_KEY":                sessionSecret(iid),
 		"MB_PLUGINS_DIR":                       filepath.Join(instanceDir(iid), "plugins"),
 		"MBP_ID":                               iid,                // for {{ env MBP_ID }} in config.yml (email-from-address, embedding-app-origins-sdk)
-		"MBP_HOST":                             uiHost(),           // for {{ env MBP_HOST }} in config.yml: metabase.localhost, with the port when it is not 443
+		"MBP_HOST":                             uiHost(),           // for {{ env MBP_HOST }} in config.yml: mbp.localhost, with the port when it is not 443
 		"MBP_API_KEY":                          secret("api-key"),  // for {{ env MBP_API_KEY }} in config.yml
 		"MBP_PASSWORD":                         secret("password"), // for {{ env MBP_PASSWORD }} in config.yml: every test user's
 		"MBP_GIT_URL":                          gitURL(iid),        // for {{ env MBP_GIT_URL }} in config.yml (remote-sync-url); creates git/<name>.git

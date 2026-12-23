@@ -77,10 +77,8 @@ func tracesSince(iid string) time.Time {
 	return since
 }
 
-func mailFrom(iid string) string { return iid + "@" + DOMAIN }
-
 func mailURL(iid string) string {
-	q := "from:" + mailFrom(iid)
+	q := "from:" + iid + "@" // not the domain: config.yml can have another one
 	if c := instanceCreated(iid); !c.IsZero() {
 		q += " after:" + c.UTC().Format(time.RFC3339)
 	}

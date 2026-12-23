@@ -188,7 +188,7 @@ func addUIRoute() {
 	ensureCatchall()
 }
 
-// ensureCatchall keeps `*.metabase.localhost` -> mbp as the LAST route so real instance routes win.
+// ensureCatchall keeps `*.mbp.localhost` -> mbp as the LAST route so real instance routes win.
 func ensureCatchall() {
 	routes := caddyRoutes()
 	if len(routes) > 0 {

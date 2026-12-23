@@ -89,7 +89,7 @@ type jaegerLink struct {
 }
 
 // jaegerEnsure starts one Jaeger v2 for all instances: OTLP/HTTP in (from otelcolEnsure's collector),
-// Badger on disk (3-day TTL), UI at https://jaeger.metabase.localhost. Config is rewritten on every start
+// Badger on disk (3-day TTL), UI at https://jaeger.mbp.localhost. Config is rewritten on every start
 // so port/path changes apply.
 func jaegerEnsure() {
 	defer lock("jaeger")() // a second one would lose the port (and Badger's directory lock) and overwrite the pidfile

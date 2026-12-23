@@ -25,7 +25,7 @@ import (
 
 var SECRETS = filepath.Join(HOME, "secrets")
 
-// authCookie goes to every *.metabase.localhost host, because mbp answers on several (the dashboard, a stopped
+// authCookie goes to every *.mbp.localhost host, because mbp answers on several (the dashboard, a stopped
 // instance, jwt, mailpit, jaeger, mitm). Caddy strips it from what it forwards to the instances (stripAuthCookie).
 const authCookie = "__Secure-mbp"
 
@@ -157,7 +157,7 @@ func basicAuthFile() string {
 	return path
 }
 
-// authProxies serve <label>.metabase.localhost to a request that has our token.
+// authProxies serve <label>.mbp.localhost to a request that has our token.
 var authProxies = map[string]*httputil.ReverseProxy{"mailpit": authProxy(MAIL_WEB), "jaeger": authProxy(JAEGER_UI), "mitm": mitmProxy()}
 
 func authProxy(port int) *httputil.ReverseProxy {
