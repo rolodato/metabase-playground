@@ -42,7 +42,17 @@ If your browser doesn't trust the certificate, see [Trust the HTTPS certificate]
 
 ## Install mbp
 
-### Install on macOS or Linux
+### Install on macOS
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew tap rolodato/mbp https://github.com/rolodato/metabase-playground && brew install --HEAD rolodato/mbp/mbp
+```
+
+Homebrew builds `mbp` from the latest commit on `main`. To update, run `mbp down`, then `brew upgrade --fetch-HEAD mbp`.
+
+### Install on Linux, or without Homebrew
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rolodato/metabase-playground/main/install.sh | sh
@@ -319,7 +329,7 @@ Check the Metabase log at `~/.metabase-playground/instances/default/metabase.log
 > **Deleting `~/.metabase-playground` deletes all of your instances and their data.**
 
 1. Run `mbp down`.
-2. Delete the folder where you installed `mbp`, and the symlink in `~/.local/bin` if you have one.
+2. If you installed with Homebrew, run `brew uninstall mbp && brew untap rolodato/mbp`. Otherwise, delete the folder where you installed `mbp`, and the symlink in `~/.local/bin` if you have one.
 3. Optional: Delete `~/.metabase-playground`.
 
 ## Contribute to mbp
