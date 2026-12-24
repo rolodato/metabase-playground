@@ -3,7 +3,8 @@
 #
 #	curl -fsSL https://raw.githubusercontent.com/rolodato/metabase-playground/main/install.sh | sh
 #
-# The files go to ~/.local/opt/mbp, with a symlink in ~/.local/bin. MBP_INSTALL_URL is another place to download from (CI).
+# The files go to ~/.local/opt/mbp, with a symlink in ~/.local/bin, and one in
+# /usr/local/bin when mbp is not on the PATH (macOS does not have ~/.local/bin on it). MBP_INSTALL_URL is another place to download from (CI).
 set -eu
 
 fail() { echo "error: $*" >&2; exit 1; }
@@ -54,8 +55,12 @@ main() { # a function, so that a download of this script that breaks off runs no
 	[ $os != linux ] || has xz || echo "warning: mbp needs xz; install the package xz-utils or xz" >&2
 	found=$(command -v mbp || true)
 	if [ -z "$found" ]; then
-		echo "Add ~/.local/bin to your PATH, e.g. in ~/.profile or ~/.zshrc: export PATH=\"\$HOME/.local/bin:\$PATH\""
-	elif [ "$found" != "$link" ]; then
+		sys=/usr/local/bin
+		echo "~/.local/bin is not on your PATH: linking $sys/mbp (sudo can ask for your password)"
+		{ mkdir -p "$sys" && ln -s "$opt/mbp" "$sys/mbp"; } 2>/dev/null ||
+			{ sudo mkdir -p "$sys" && sudo ln -s "$opt/mbp" "$sys/mbp"; } ||
+			echo "warning: no link made; add this to your shell profile: export PATH=\"\$HOME/.local/bin:\$PATH\"" >&2
+	elif [ "$(readlink "$found")" != "$opt/mbp" ]; then
 		echo "warning: $found comes first on your PATH" >&2
 	fi
 }

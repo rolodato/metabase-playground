@@ -58,7 +58,7 @@ Homebrew builds `mbp` from the latest commit on `main`. To update, run `mbp down
 curl -fsSL https://raw.githubusercontent.com/rolodato/metabase-playground/main/install.sh | sh
 ```
 
-The script installs `mbp` in `~/.local/opt/mbp` and adds a symlink to `~/.local/bin`, which needs to be on your `PATH`.
+The script installs `mbp` in `~/.local/opt/mbp` and adds a symlink to `~/.local/bin`. If `mbp` isn't on your `PATH` after that, the script also adds a symlink to `/usr/local/bin`, and `sudo` might ask for your password.
 
 ### Install on Windows
 
@@ -329,7 +329,7 @@ Check the Metabase log at `~/.metabase-playground/instances/default/metabase.log
 > **Deleting `~/.metabase-playground` deletes all of your instances and their data.**
 
 1. Run `mbp down`.
-2. If you installed with Homebrew, run `brew uninstall mbp && brew untap rolodato/mbp`. Otherwise, delete the folder where you installed `mbp`, and the symlink in `~/.local/bin` if you have one.
+2. If you installed with Homebrew, run `brew uninstall mbp && brew untap rolodato/mbp`. Otherwise, delete the folder where you installed `mbp`, and its symlinks in `~/.local/bin` and `/usr/local/bin` if you have them.
 3. Optional: Delete `~/.metabase-playground`.
 
 ## Contribute to mbp

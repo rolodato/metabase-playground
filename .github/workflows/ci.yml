@@ -69,8 +69,9 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python3 -m http.server 8000 --bind 127.0.0.1 -d dist & sleep 2
+          export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin # no ~/.local/bin, as on a new Mac
           sh <install.sh && sh <install.sh
-          cd / && ~/.local/bin/mbp selftest
+          cd / && mbp selftest
       - name: install, and again as an update (Windows PowerShell 5.1)
         if: runner.os == 'Windows'
         shell: powershell
