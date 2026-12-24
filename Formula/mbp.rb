@@ -7,7 +7,7 @@ class Mbp < Formula
   depends_on "go" => :build
 
   def install
-    system "go", "build", *std_go_args(output: libexec/"mbp", ldflags: "-s -w")
+    system "go", "build", *std_go_args(output: libexec/"mbp")
     # the binary reads these from its own directory, as in package.sh
     libexec.install "config.yml", "log4j2-mbp.xml", "log4j2-stderr.xml"
     bin.install_symlink libexec/"mbp"
