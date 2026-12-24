@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -803,9 +804,27 @@ func sqlCmd(iid string, args []string) {
 }
 
 func main() {
-	if err := catch(func() { must(rootCmd().Execute()) }); err != nil {
+	root := rootCmd()
+	runPlugin(root, os.Args[1:]) // git-style: an unknown command runs mbp-<word> from the PATH
+	if err := catch(func() { must(root.Execute()) }); err != nil {
 		fmt.Fprintf(os.Stderr, "\033[31merror:\033[0m %s\n", err)
 		os.Exit(1)
+	}
+}
+
+// runPlugin is git-style extension: when the first word is not a built-in command, mbp runs the executable
+// mbp-<word> on the PATH, with the rest of the arguments, so `mbp foo` runs `mbp-foo`. It returns, and mbp handles
+// the word itself (usually as cobra's "unknown command"), when there is no such executable. mbp ships no plugin of
+// its own; this only lets one live beside it on the PATH.
+func runPlugin(root *cobra.Command, args []string) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return
+	}
+	if c, _, _ := root.Find(args); c != root {
+		return // a built-in command, or one of its subcommands
+	}
+	if path, err := exec.LookPath("mbp-" + args[0]); err == nil {
+		execReplace(append([]string{path}, args[1:]...), os.Environ())
 	}
 }
 
