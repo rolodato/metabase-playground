@@ -47,7 +47,7 @@ func uiEnsure() {
 		return
 	}
 	logf("Starting mbp web UI (http://localhost:%d)", UI_PORT)
-	spawn([]string{webExe(), "serve"}, MBP_LOG, filepath.Join(HOME, "mbp-ui.pid"), nil, "")
+	spawn([]string{webExe(), "serve"}, MBP_LOG, filepath.Join(HOME, "mbp-ui.pid"), serveEnv(), "")
 	for i := 0; i < 50; i++ {
 		if portInUse(UI_PORT) {
 			return
@@ -671,7 +671,7 @@ func restartIfSourceChanged() {
 	}
 	logf("mbp source changed, restarting the web UI")
 	uiServer.Close() // on Windows this process outlives execReplace, and would keep the port from the new one
-	execReplace([]string{exe, "serve"}, os.Environ())
+	execReplace([]string{exe, "serve"}, childEnv(serveEnv()))
 }
 
 // keepCatchallLast re-appends the catch-all: anything else that appends Caddy routes

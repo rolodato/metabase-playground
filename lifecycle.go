@@ -152,24 +152,25 @@ func instanceEnv(iid string) map[string]string {
 		// hundreds of one-span traces per minute; the jobs themselves are the `tasks` group
 		env["MB_TRACING_GROUPS"] = "api,qp,sync,tasks,search,db-user,db-app,events,transforms"
 	}
+	for k, v := range userEnv(iid) { // last: -e wins
+		env[k] = v
+	}
 	return env
 }
+
+var secretEnvRE = regexp.MustCompile(`KEY|PASS|SECRET|TOKEN|CREDENTIAL`)
 
 // instanceEnvText is what startInstance would launch: env vars (KEY=value, sorted) then
 // the java command line, one argument per line.
 func instanceEnvText(iid string) string {
 	env := instanceEnv(iid)
-	for _, k := range []string{"MB_ENCRYPTION_SECRET_KEY", "MB_DB_PASS", "MB_SESSION_SECRET_KEY",
-		"MB_JWT_SHARED_SECRET", "MBP_API_KEY", "MBP_PASSWORD", "MB_PREMIUM_EMBEDDING_TOKEN"} {
-		v, ok := env[k] // censor secrets: first and last 4 chars (shorter values are fully masked)
+	for k, v := range env { // censor secrets: first and last 4 chars (shorter values are fully masked)
 		switch {
-		case !ok:
+		case !secretEnvRE.MatchString(strings.ToUpper(k)):
 		case len(v) > 8:
 			env[k] = v[:4] + "…" + v[len(v)-4:]
 		case v != "":
 			env[k] = "…"
-		default:
-			env[k] = ""
 		}
 	}
 	java, _ := toolLocal("java", "java") // not tool(): it would wait for the download of a launch in progress
@@ -401,5 +402,5 @@ func execJar(iid, jar string, args []string) {
 	argv := append([]string{java}, JAVA_OPTS...)
 	argv = append(argv, "-jar", jar)
 	argv = append(argv, args...)
-	execReplace(argv, envWith(instanceEnv(iid)))
+	execReplace(argv, childEnv(instanceEnv(iid)))
 }

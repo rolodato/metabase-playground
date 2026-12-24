@@ -14,7 +14,7 @@ func premiumFile() string { return filepath.Join(SECRETS, "premium-token") }
 func instancePremiumFile(iid string) string { return filepath.Join(instanceDir(iid), "premium-token") }
 
 // premiumToken is the token an instance starts with, "" when there is none: its own, else
-// MB_PREMIUM_EMBEDDING_TOKEN, else the one for all instances.
+// the one for all instances. Not one in the shell: nothing of the shell's environment gets to an instance.
 func premiumToken(iid string) string {
 	read := func(path string) string {
 		if !exists(path) {
@@ -22,7 +22,7 @@ func premiumToken(iid string) string {
 		}
 		return strings.TrimSpace(readFile(path))
 	}
-	return or(read(instancePremiumFile(iid)), or(os.Getenv("MB_PREMIUM_EMBEDDING_TOKEN"), read(premiumFile())))
+	return or(read(instancePremiumFile(iid)), read(premiumFile()))
 }
 
 // configPath is the config file Metabase gets. Without a token an EE jar refuses config.yml and exits, so it gets a file
@@ -73,15 +73,13 @@ func savePremiumToken(tok, iid string) {
 
 // selftestPremium checks which token wins.
 func selftestPremium() {
-	home, secrets, old := HOME, SECRETS, os.Getenv("MB_PREMIUM_EMBEDDING_TOKEN")
+	home, secrets := HOME, SECRETS
 	tmp := must1(os.MkdirTemp("", "mbp-premium"))
 	defer func() {
 		HOME, SECRETS = home, secrets
-		os.Setenv("MB_PREMIUM_EMBEDDING_TOKEN", old)
 		os.RemoveAll(tmp)
 	}()
 	HOME, SECRETS = tmp, filepath.Join(tmp, "secrets")
-	os.Setenv("MB_PREMIUM_EMBEDDING_TOKEN", "")
 	expect := func(want string) {
 		if got := premiumToken("66"); got != want {
 			fail("premium token: got %q, want %q", got, want)
@@ -99,8 +97,6 @@ func selftestPremium() {
 	must(os.MkdirAll(SECRETS, 0o700))
 	must(os.WriteFile(premiumFile(), []byte("all\n"), 0o600))
 	expect("all")
-	os.Setenv("MB_PREMIUM_EMBEDDING_TOKEN", "env")
-	expect("env")
 	must(os.WriteFile(instancePremiumFile("66"), []byte("own\n"), 0o600))
 	expect("own")
 	requireSSO("66")

@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -165,10 +164,9 @@ func sdkStart(iid, version string, doOpen bool) {
 	sdkPlaygroundPrepare(sdkDir) // may recreate sdkDir, so the node_modules check below comes after it
 	if version == "" && !sdkIsDir(filepath.Join(sdkDir, "node_modules")) {
 		major := instanceMajor(iid)
-		out, err := exec.Command("npm", "view", "@metabase/embedding-sdk-react", "dist-tags", "--json").Output()
-		must(err)
+		out := run("npm", "view", "@metabase/embedding-sdk-react", "dist-tags", "--json")
 		tags := map[string]string{}
-		must(json.Unmarshal(out, &tags))
+		must(json.Unmarshal([]byte(out), &tags))
 		version = fmt.Sprintf("0.%d.0", major)
 		for _, t := range []string{fmt.Sprintf("%d-stable", major), fmt.Sprintf("%d-beta", major), fmt.Sprintf("%d-alpha", major)} {
 			if v, ok := tags[t]; ok {

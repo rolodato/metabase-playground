@@ -123,6 +123,7 @@ func selftest() {
 	selftestLock()
 	selftestAuth()
 	selftestPremium()
+	selftestChildEnv()
 	selftestPR()
 	for in, want := range map[string]string{"-Xmx2g": "-Xmx2g", "a|b*": "'a|b*'", "it's": `'it'\''s'`, "": "''"} {
 		if got := shellQuote(in); got != want {
@@ -300,8 +301,9 @@ func editionFlags(c *cobra.Command, oss, ee string) func() string {
 func startCmd() *cobra.Command {
 	var c *cobra.Command
 	var edition func() string
+	var env *[]string
 	c = anyInstanceCmd("start <version>", "Start an instance, or create it", cobra.ExactArgs(1), func(iid string, a []string) {
-		want := a[0]
+		want, changes := a[0], parseEnvFlags(*env)
 		if strings.Contains(want, "://") {
 			name, version := resolvePR(want, or(edition(), "ee"))
 			if want = version; !c.Flags().Changed("name") && os.Getenv("MBP_INSTANCE") == "" {
@@ -311,14 +313,15 @@ func startCmd() *cobra.Command {
 				downloadJar(version) // before the instance exists: CI may have no jar
 			}
 		}
-		startVersion(iid, withEdition(want, edition()))
+		startVersion(iid, withEdition(want, edition()), changes)
 	})
+	env = envFlag(c)
 	edition = editionFlags(c, "run Metabase OSS", "run Metabase Enterprise (the default)")
 	return c
 }
 
 // startVersion starts the instance, after creating it when it does not exist.
-func startVersion(iid, want string) {
+func startVersion(iid, want string, envChanges map[string]string) {
 	cur := instanceVersion(iid)
 	if cur != "" && versionAliasRE.MatchString(want) {
 		want = resolveVersion(want)
@@ -328,6 +331,10 @@ func startVersion(iid, want string) {
 	} else if !matchesVersion(cur, want) { // a different version means migrations: that is upgrade's job
 		fail("%s is on %s; to start it as it is: mbp restart -n %s; to change it: mbp upgrade %s -n %s; for another instance: mbp start %s -n <new name>",
 			iid, cur, iid, want, iid, want)
+	}
+	saveUserEnv(iid, envChanges)
+	if len(envChanges) > 0 && instancePID(iid) != 0 {
+		warnf("metabase-%s is running; to apply the environment variables: mbp restart -n %s", iid, iid)
 	}
 	startInstance(iid, false)
 }
@@ -357,14 +364,15 @@ func rootCmd() *cobra.Command {
 				"The version can also be the URL of a Metabase pull request. mbp then runs the JAR that CI built for its newest\n"+
 				"commit, on an instance called pr-NUMBER (pr-NUMBER-oss with --oss) unless -n or MBP_INSTANCE names it. This needs a\n"+
 				"GitHub login: a token in GH_TOKEN or GITHUB_TOKEN, or else the one that git has for https://github.com.\n\n"+
+				"Metabase does not get the environment variables of your shell. To set one, use -e.\n\n"+
 				"A name can have up to "+strconv.Itoa(maxName)+" lowercase letters, numbers, and hyphens.",
 			"  mbp start latest             # the latest release\n  mbp start lts -n lts         # the latest long-term support release\n  mbp start 65 -n old          # the latest 65\n"+
 				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start latest-oss -n oss  # Metabase OSS, no token needed\n"+
-				"  mbp start https://github.com/metabase/metabase/pull/12345"),
+				"  mbp start https://github.com/metabase/metabase/pull/12345\n"+
+				"  mbp start 66 -e MB_JDBC_DATA_WAREHOUSE_MAX_CONNECTION_POOL_SIZE=1"),
 		instanceCmd("stop", "Stop an instance and its SDK app", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid) }),
-		instanceCmd("restart", "Restart an instance, for example to apply its config file", cobra.NoArgs,
-			func(iid string, _ []string) { stopInstance(iid); startInstance(iid, false) }),
+		restartCmd(),
 		loginCmd(),
 		doc(cmd("ls", "List your instances", cobra.NoArgs, listInstances), "",
 			"  mbp ls\n  mbp ls --json\n  mbp ls -f {{.URL}}"),
@@ -628,7 +636,7 @@ func tokenCmd() *cobra.Command {
 	c := cmd("token <token>", "Save the token for Metabase Enterprise", cobra.ExactArgs(1),
 		func(a []string) { savePremiumToken(a[0], iid) })
 	nameFlag(c, &iid, "", "save the token for this instance only")
-	doc(c, "Metabase reads the token when it starts. mbp uses the token of the instance first, then\nMB_PREMIUM_EMBEDDING_TOKEN, then the token for all instances. Staging tokens don't work.",
+	doc(c, "Metabase reads the token when it starts. mbp uses the token of the instance first, then\nthe token for all instances. Staging tokens don't work.",
 		"  mbp token YOUR_TOKEN\n  mbp token YOUR_TOKEN -n old")
 	return c
 }

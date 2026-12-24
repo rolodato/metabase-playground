@@ -204,6 +204,17 @@ mbp sql "SELECT email FROM core_user"
 
 If you have `psql` installed, you can open a session with `mbp pg psql -d metabase_default`. The name of each application database is `metabase_` and the name of the instance, with underscores in place of hyphens.
 
+## Set environment variables on an instance
+
+Instances, and the services that `mbp` starts, don't get the environment variables of your shell. To set one, add `-e` when you start or restart an instance:
+
+```sh
+mbp start 66 -n pool -e MB_JDBC_DATA_WAREHOUSE_MAX_CONNECTION_POOL_SIZE=1
+mbp restart -e MB_JDBC_DATA_WAREHOUSE_MAX_CONNECTION_POOL_SIZE=1
+```
+
+`mbp` keeps the variable for every later start of that instance. To remove it, run `mbp restart -e NAME=`. To keep a secret out of your shell history, use `-e NAME` without a value, and `mbp` takes the value from your shell.
+
 ## Test Git sync
 
 Remote sync is already on for instances on a Pro or Enterprise plan. `mbp` creates a Git repo for each instance, and connects Metabase to its `main` branch in read-write mode.
@@ -252,7 +263,7 @@ mbp login alice@example.com
 mbp token YOUR_TOKEN -n old
 ```
 
-`mbp` uses the token of the instance first, then the `MB_PREMIUM_EMBEDDING_TOKEN` environment variable, then the token you saved for all instances. JARs check tokens with the production store, so staging tokens won't work.
+`mbp` uses the token of the instance first, then the token you saved for all instances. JARs check tokens with the production store, so staging tokens won't work.
 
 ## Use mbp in scripts
 

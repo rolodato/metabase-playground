@@ -24,7 +24,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -327,31 +326,20 @@ func killPidfile(path string, timeout time.Duration) {
 	os.Remove(path)
 }
 
-// spawn starts a detached background process, stdout+stderr -> logfile, pid -> pidfile.
+// spawn starts a detached background process, stdout+stderr -> logfile, pid -> pidfile. It gets childEnv, not the shell's.
 func spawn(argv []string, logfile, pidfile string, extraEnv map[string]string, cwd string) int {
 	out := must1(os.OpenFile(logfile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644))
 	defer out.Close()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = out, out, nil
 	cmd.Dir = cwd
-	cmd.Env = envWith(extraEnv)
+	cmd.Env = childEnv(extraEnv)
 	cmd.SysProcAttr = detachAttr() // detached, and a process group of its own
 	must(cmd.Start())
 	pid := cmd.Process.Pid
 	must(os.WriteFile(pidfile, []byte(strconv.Itoa(pid)), 0o644))
 	go cmd.Wait() // reap it: a zombie still counts as alive, and killPidfile would wait for all of its timeout
 	return pid
-}
-
-// envWith is os.environ plus extra, in exec.Cmd form, without the GitHub tokens: an instance can run the code of a PR.
-func envWith(extra map[string]string) []string {
-	out := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=")
-	})
-	for k, v := range extra {
-		out = append(out, k+"="+v)
-	}
-	return out
 }
 
 // openURL asks the desktop to open url, and stays quiet when there is no opener (a
@@ -372,6 +360,7 @@ func openURL(url string) {
 // run executes argv and returns its stdout, failing with the combined output on a non-zero exit.
 func run(argv ...string) string {
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = childEnv(toolEnv())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -383,7 +372,7 @@ func run(argv ...string) string {
 // runIn is run with a working directory.
 func runIn(dir string, argv ...string) string {
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, childEnv(toolEnv())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -394,7 +383,9 @@ func runIn(dir string, argv ...string) string {
 
 // runOK executes argv, discarding output, and reports whether it exited 0.
 func runOK(argv ...string) bool {
-	return exec.Command(argv[0], argv[1:]...).Run() == nil
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = childEnv(nil)
+	return cmd.Run() == nil
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }

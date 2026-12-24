@@ -258,9 +258,9 @@ func selftestPR() {
 		fail("GITHUB_TOKEN gives %q", got)
 	}
 	os.Setenv("GH_TOKEN", "tok") // wins, and the fake GitHub takes no other
-	for _, kv := range envWith(nil) {
+	for _, kv := range childEnv(serveEnv()) {
 		if strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=") {
-			fail("an instance gets the GitHub token")
+			fail("a child process gets the GitHub token")
 		}
 	}
 	expired := `{"id": 1, "expired": true, "workflow_run": {"head_sha": "` + sha + `"}}`

@@ -22,7 +22,7 @@ func jarCLJAt(jar, expr string, extraEnv map[string]string) (string, error) {
 		"-cp", jar, "clojure.main", "-") // the script on stdin: unlike -e, it prints no form's value
 	cmd.Stdin = strings.NewReader(expr)
 	cmd.Dir = HOME // else an empty H2 app DB lands in the cwd
-	cmd.Env = envWith(extraEnv)
+	cmd.Env = childEnv(extraEnv)
 	out, err := cmd.Output()
 	if ee, ok := err.(*exec.ExitError); ok {
 		out = append(out, ee.Stderr...)
@@ -198,7 +198,7 @@ func migrateDown(iid, jar, logfile string) error {
 	defer f.Close()
 	argv := append(append([]string{}, JAVA_OPTS...), "-jar", jar)
 	c := exec.Command(tool("java", ""), append(argv, "migrate", "down")...)
-	c.Dir, c.Stdout, c.Stderr, c.Env = instanceDir(iid), f, f, envWith(instanceEnv(iid))
+	c.Dir, c.Stdout, c.Stderr, c.Env = instanceDir(iid), f, f, childEnv(instanceEnv(iid))
 	return c.Run()
 }
 

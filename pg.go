@@ -261,6 +261,7 @@ func pgEnsure() {
 // Windows refuses it to an administrator; a new cluster gets its password from initdb, which has no such limit.
 func pgSetPassword() {
 	cmd := exec.Command(pgBin("postgres"), "--single", "-c", "exit_on_error=true", "-D", PG_DATA, "postgres")
+	cmd.Env = childEnv(nil)
 	cmd.Stdin = strings.NewReader(fmt.Sprintf("ALTER ROLE %s PASSWORD '%s'\n", PG_USER, strings.ReplaceAll(pgPass(), "'", "''")))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		fail("could not set the Postgres password: %s: %s", err, out)

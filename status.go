@@ -254,13 +254,10 @@ func settings() []Setting {
 	secretFile("postgres", "MB_DB_PASS")
 	secretFile("encryption-key", "MB_ENCRYPTION_SECRET_KEY")
 
-	switch { // premiumToken's order; an instance's own is in instances/<name>/premium-token
-	case os.Getenv("MB_PREMIUM_EMBEDDING_TOKEN") != "":
-		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "env", "(hidden)")
-	case exists(premiumFile()):
-		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "file", premiumFile())
-	default:
-		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "default", "none: EE instances start without config.yml (mbp token <token>)")
+	if exists(premiumFile()) { // an instance's own is in instances/<name>/premium-token
+		add("premium token", "", "file", premiumFile())
+	} else {
+		add("premium token", "", "default", "none: EE instances start without config.yml (mbp token <token>)")
 	}
 
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} { // githubToken's order
