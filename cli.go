@@ -407,6 +407,7 @@ func rootCmd() *cobra.Command {
 			"One NAME=value per line, to run another program with them.",
 			"  env (mbp env) COMMAND      # fish\n  env $(mbp env) COMMAND     # bash, zsh"),
 		execCmd(),
+		featuresCmd(),
 	)
 	add("jars", "Metabase versions:", versionsCmd(), downloadCmd(), jarCmd())
 	add("infra", "Manage mbp:",
@@ -669,6 +670,20 @@ func versionsCmd() *cobra.Command {
 	c.Flags().IntVarP(&n, "n", "n", 0, "only the first n rows (after --asc)")
 	edition = editionFlags(c, "only OSS (v0)", "only Enterprise (v1)")
 	c.Flags().BoolVarP(&long, "long", "l", false, "also show the edition and the size of the JAR")
+	return c
+}
+
+func featuresCmd() *cobra.Command {
+	c := cmd("features", "List Metabase's premium feature flags, from the store", cobra.NoArgs,
+		func([]string) {
+			var body struct {
+				All []string `json:"all_features"`
+			}
+			httpJSON("https://store-api.metabase.com/api/v2/token-features", &body)
+			slices.Sort(body.All)
+			cliOut(body.All, func(f string) []string { return []string{f} })
+		})
+	c.Example = "  mbp features\n  mbp features --json\n  mbp features -f {{.}}"
 	return c
 }
 
