@@ -119,6 +119,11 @@ func selftest() {
 	selftestLock()
 	selftestAuth()
 	selftestPremium()
+	for in, want := range map[string]string{"-Xmx2g": "-Xmx2g", "a|b*": "'a|b*'", "it's": `'it'\''s'`, "": "''"} {
+		if got := shellQuote(in); got != want {
+			fail("shellQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
 	selftestScram()
 	selftestTraces()
 	selftestCreated()

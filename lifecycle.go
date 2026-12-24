@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -155,7 +156,7 @@ func instanceEnv(iid string) map[string]string {
 }
 
 // instanceEnvText is what startInstance would launch: env vars (KEY=value, sorted) then
-// the java command line.
+// the java command line, one argument per line.
 func instanceEnvText(iid string) string {
 	env := instanceEnv(iid)
 	for _, k := range []string{"MB_ENCRYPTION_SECRET_KEY", "MB_DB_PASS", "MB_SESSION_SECRET_KEY",
@@ -176,8 +177,21 @@ func instanceEnvText(iid string) string {
 		java = "java"
 	}
 	cmd := append([]string{java}, instanceJavaOpts(iid)...)
-	cmd = append(cmd, "-jar", instanceJar(iid)) // not resolveJar: while the instance launches, that waits for its download
-	return envLines(env) + "\n# command\n" + strings.Join(cmd, " ") + "\n"
+	for i := range cmd {
+		cmd[i] = shellQuote(cmd[i])
+	}
+	cmd = append(cmd, "-jar "+shellQuote(instanceJar(iid))) // not resolveJar: while the instance launches, that waits for its download
+	return envLines(env) + "\n# command\n" + strings.Join(cmd, " \\\n  ") + "\n"
+}
+
+var shellSafeRE = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+
+// shellQuote is s as one word of a POSIX shell: http.nonProxyHosts has | and *.
+func shellQuote(s string) string {
+	if shellSafeRE.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // envLines is env as sorted KEY=value lines, unquoted, so `env (mbp env) <cmd>` works in fish
