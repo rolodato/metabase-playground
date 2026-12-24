@@ -97,7 +97,7 @@ mbp login -n old
 mbp stop -n old
 ```
 
-The name is part of the address: `https://old.mbp.localhost`. A name can have up to 18 lowercase letters, numbers, and hyphens.
+The name is part of the address: `https://old.mbp.localhost`. A name can have up to 54 lowercase letters, numbers, and hyphens.
 
 To run several commands on the same instance, set `MBP_INSTANCE`:
 
@@ -115,6 +115,7 @@ To see your instances, run `mbp ls`. You can also manage them in a browser: to o
 - `lts`: the latest Metabase Enterprise release with [long-term support](https://www.metabase.com/version-support).
 - A major version, like `66`, or the start of a release, like `66.2`.
 - An exact release, like `v1.66.2`.
+- The URL of a [Metabase pull request](#run-a-pull-request).
 
 To start an existing instance without giving its version, run `mbp restart`.
 
@@ -137,13 +138,33 @@ mbp restart
 
 ### Run Metabase OSS
 
-Use `latest-oss`, `lts-oss`, or a version that starts with `v0` instead of `v1`, like `v0.66`. You don't need a token:
+Add `--oss`, or use `latest-oss`, `lts-oss`, or a version that starts with `v0` instead of `v1`, like `v0.66`. You don't need a token:
 
 ```sh
-mbp start latest-oss -n oss
+mbp start latest --oss -n oss
 ```
 
 Metabase OSS doesn't support config files or JWT SSO, so `mbp login` won't work. Go to `https://oss.mbp.localhost` and set up Metabase in your browser.
+
+### Run a pull request
+
+To try a Metabase pull request, use its URL as the version:
+
+```sh
+mbp start https://github.com/metabase/metabase/pull/12345
+mbp login -n pr-12345
+```
+
+`mbp` downloads the Enterprise JAR that Metabase's CI built for the newest commit, and creates an instance called `pr-12345`. For Metabase OSS, add `--oss`: the instance is then called `pr-12345-oss`. To choose another name, add `-n NAME` or set `MBP_INSTANCE`. The JAR contains the pull request merged into its base branch, as it was when CI ran. CI doesn't build a JAR for every pull request, for example when only the docs change, and deletes old ones.
+
+GitHub only lets you download CI builds when you're logged in. If git can already log in to `https://github.com`, there's nothing to set up: `mbp` asks git's credential helper for the token. SSH keys don't work for this. If git has no login:
+
+- With the [GitHub CLI](https://cli.github.com), run `gh auth login`, then `gh auth setup-git`.
+- Without it, [create a classic token](https://github.com/settings/tokens) with the `repo` scope, and set `GH_TOKEN` or `GITHUB_TOKEN`.
+
+After a new commit, run the same `mbp start` command again. It prints the `mbp upgrade` command that moves the instance to the new build.
+
+> A pull request can contain anyone's code, and it runs under your account. Check who wrote it first.
 
 ## Test an upgrade
 
@@ -293,6 +314,7 @@ You can change the ports if they conflict with something else on your computer. 
 | `MBP_JAEGER_PORT`          | `16686`                  | Jaeger port for the web page    |
 | `MBP_OTLP_PORT`            | `4318`                   | Port that receives traces       |
 | `MBP_MITM_PORT`            | `8127`                   | mitmproxy port for the web page |
+| `GH_TOKEN`, `GITHUB_TOKEN` | the login that git has   | Token to run a pull request     |
 
 ## Who can access your instances
 

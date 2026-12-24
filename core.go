@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -151,7 +152,7 @@ var (
 	DOCKER_REPOS = map[string]string{"ee": "metabase/metabase-enterprise", "oss": "metabase/metabase"}
 
 	TAG_RE = regexp.MustCompile(`^v[01](\.\d+)+(-beta|-rc\d*)?$`) // skips `latest`, `v1.66.x`, `v1.64-lts`
-	// An instance name is a hostname label. No double hyphen: backupName puts "__" after the database name, where - is _.
+	// An instance name is a hostname label. No double hyphen, as in the xn-- of an encoded label.
 	NAME_RE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 	JAEGER_UI = envInt("MBP_JAEGER_PORT", 16686) // Jaeger UI + query API (one shared Jaeger for every instance)
@@ -342,9 +343,11 @@ func spawn(argv []string, logfile, pidfile string, extraEnv map[string]string, c
 	return pid
 }
 
-// envWith is os.environ plus extra, in exec.Cmd form.
+// envWith is os.environ plus extra, in exec.Cmd form, without the GitHub tokens: an instance can run the code of a PR.
 func envWith(extra map[string]string) []string {
-	out := os.Environ()
+	out := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=")
+	})
 	for k, v := range extra {
 		out = append(out, k+"="+v)
 	}

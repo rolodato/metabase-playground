@@ -147,15 +147,24 @@ func tarGzDir(dir, tgz string) {
 
 // --- jars ------------------------------------------------------------------------
 
+// jarURL is where a release's jar is, "" for a commit build: that takes a lookup (commitBuildURL).
 func jarURL(version string) string {
+	if commitBuildRE.MatchString(version) {
+		return ""
+	}
 	if editionOf(version) == "ee" {
 		return "https://downloads.metabase.com/enterprise/" + version + "/metabase.jar"
 	}
 	return "https://downloads.metabase.com/" + version + "/metabase.jar"
 }
 
-// dockerImage is the published image of a version, e.g. metabase/metabase-enterprise:v1.66.1.
-func dockerImage(version string) string { return DOCKER_REPOS[editionOf(version)] + ":" + version }
+// dockerImage is the published image of a version, e.g. metabase/metabase-enterprise:v1.66.1; "" for a commit build.
+func dockerImage(version string) string {
+	if commitBuildRE.MatchString(version) {
+		return ""
+	}
+	return DOCKER_REPOS[editionOf(version)] + ":" + version
+}
 
 // remoteVersions returns all published versions, newest first. edition "" means both (ee + oss).
 // The source is the Docker registry's tag list: every release, beta and patch build back to v0.12 in one
@@ -268,7 +277,7 @@ func resolveVersion(what string) string {
 	}
 	vs := remoteVersions(edition)
 	for _, j := range jars() {
-		if j.Ready && j.Edition == edition {
+		if j.Ready && j.Edition == edition && !commitBuildRE.MatchString(j.Version) { // 67 is never a PR's build
 			vs = append(vs, j.Version)
 		}
 	}
@@ -286,6 +295,20 @@ func inEdition(what, edition string) string {
 		return what
 	}
 	return map[string]string{"oss": "v0.", "ee": "v1."}[edition] + what
+}
+
+// withEdition applies --oss or --ee ("" for neither) to a version, and refuses one of the other edition.
+func withEdition(what, edition string) string {
+	oss := strings.HasPrefix(what, "v0") || strings.HasSuffix(what, "-oss")
+	switch {
+	case edition == "":
+		return what
+	case edition == "oss" && !oss && versionAliasRE.MatchString(what):
+		return what + "-oss"
+	case edition == "oss" && strings.HasPrefix(what, "v1"), edition == "ee" && oss:
+		fail("%s is not a version of Metabase %s, so it does not go with --%s", what, strings.ToUpper(edition), edition)
+	}
+	return inEdition(what, edition)
 }
 
 func newestMatch(vs []string, prefix string) string {
@@ -336,7 +359,6 @@ func jarDownloading(version string) string {
 // (latest patch of `edition`). Returns the version it downloaded (or already had).
 func downloadJar(what string) string {
 	version := resolveVersion(what)
-	url := jarURL(version)
 	mkdirAll(filepath.Join(HOME, "jars"))
 	dest := filepath.Join(HOME, "jars/"+version+".jar")
 	if exists(dest) {
@@ -350,6 +372,10 @@ func downloadJar(what string) string {
 	if exists(tmp) {
 		fail("%s is already downloading", version)
 	}
+	url, headers := jarURL(version), map[string]string(nil)
+	if url == "" {
+		url, headers = commitBuildURL(version), githubHeaders()
+	}
 	logf("Downloading %s -> %s", url, dest)
 	err := catch(func() {
 		// not Client.Timeout: that is a deadline for the whole body, and a 700 MB jar
@@ -358,7 +384,11 @@ func downloadJar(what string) string {
 			DialContext:           (&net.Dialer{Timeout: 60 * time.Second}).DialContext,
 			ResponseHeaderTimeout: 60 * time.Second,
 		}}
-		resp := must1(client.Get(url))
+		req := must1(http.NewRequest("GET", url, nil))
+		for k, v := range headers {
+			req.Header.Set(k, v) // not sent on to the storage host that GitHub redirects to
+		}
+		resp := must1(client.Do(req))
 		defer resp.Body.Close()
 		if resp.StatusCode >= 300 {
 			fail("HTTP %d", resp.StatusCode)
@@ -369,6 +399,10 @@ func downloadJar(what string) string {
 		jarTotalSet(version, n>>20)
 		buf := make([]byte, 1<<20)
 		must1(io.CopyBuffer(f, resp.Body, buf))
+		must(f.Close())
+		if headers != nil {
+			unzipJar(tmp)
+		}
 	})
 	if err != nil {
 		if exists(tmp) {

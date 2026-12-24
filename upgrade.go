@@ -2,13 +2,13 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,7 +169,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 	if wasRunning {
 		fmt.Printf("metabase-%s is running; it will be stopped.\n", iid)
 	}
-	backup := backupName(db, current, time.Now())
+	backup := newBackupDB()
 	fmt.Printf("Backup: %s -> %s\n", db, backup)
 	if !yes && !confirm("Continue?") {
 		fail("aborted")
@@ -177,7 +177,7 @@ func upgradeInstance(iid, target string, dryRun, yes bool) {
 
 	stopInstance(iid)
 	logf("Backing up %s to %s", db, backup)
-	pgQuery(fmt.Sprintf(`CREATE DATABASE "%s" TEMPLATE "%s"`, backup, db), "")
+	makeBackup(iid, current, backup)
 	restore := "to go back: mbp restore -n " + iid
 
 	if down {
@@ -204,45 +204,52 @@ func migrateDown(iid, jar, logfile string) error {
 
 // --- restore -------------------------------------------------------------------
 
-// Backup is a copy of an app DB that upgradeInstance made; its name is the only record of it.
+// backupPrefix starts the database name of every backup; no app DB has it (instanceDBName).
+const backupPrefix = "mbp_backup_"
+
+// Backup is a copy of an app DB that upgradeInstance made. The database's comment records what it is, as JSON: Postgres
+// keeps it through a rename and drops it with the database, so no list can disagree with what is there.
 type Backup struct {
-	Name    string // the instance, which may be removed by now
-	Version string // what the instance ran when the copy was made
-	Time    time.Time
+	ID      string    // the database is mbp_backup_<ID>
+	Name    string    // the instance, which may be removed by now; "" when mbp died before it wrote the comment
+	Version string    // what the instance ran when the copy was made
+	Time    time.Time // when it was made
 	SizeMB  int
 	DB      string
 }
 
-const backupTime = "20060102T150405"
-
-var backupRE = regexp.MustCompile(`^metabase_([a-z0-9]+(?:_[a-z0-9]+)*)__(v[01](?:_\d+)+)(?:_([A-Za-z]\w*?))?__(\d{8}T\d{6})$`)
-
-func backupName(db, version string, t time.Time) string {
-	return fmt.Sprintf("%s__%s__%s", db, strings.NewReplacer(".", "_", "-", "_").Replace(version), t.Format(backupTime))
+type backupComment struct {
+	Instance string    `json:"instance"`
+	Version  string    `json:"version"`
+	Time     time.Time `json:"time"`
 }
 
-// parseBackup is the inverse of backupName: v1_66_0_6_beta is v1.66.0.6-beta. ok is false for any other database.
-func parseBackup(name string) (b Backup, ok bool) {
-	m := backupRE.FindStringSubmatch(name)
-	if m == nil {
-		return b, false
-	}
-	version := strings.ReplaceAll(m[2], "_", ".")
-	if m[3] != "" {
-		version += "-" + strings.ReplaceAll(m[3], "_", ".")
-	}
-	t, err := time.ParseInLocation(backupTime, m[4], time.Local)
-	return Backup{Name: strings.ReplaceAll(m[1], "_", "-"), Version: version, Time: t, DB: name},
-		err == nil && instVersionRE.MatchString(version)
+// makeBackup copies the app DB of a stopped instance to the database db.
+func makeBackup(iid, version, db string) {
+	comment := string(must1(json.Marshal(backupComment{iid, version, time.Now().Truncate(time.Second)})))
+	pgQuery(fmt.Sprintf(`CREATE DATABASE "%s" TEMPLATE "%s"`, db, instanceDBName(iid)), "") // not allowed in a transaction
+	pgQuery(fmt.Sprintf(`COMMENT ON DATABASE "%s" IS '%s'`, db, strings.ReplaceAll(comment, "'", "''")), "")
 }
 
-// backupsOf lists the instance's backups ("" for every instance's), newest first.
+func newBackupDB() string { return backupPrefix + strings.ToLower(rand.Text()[:8]) }
+
+// parseBackup reads a database's name and comment; ok is false for a database that is not a backup.
+func parseBackup(db, comment string) (b Backup, ok bool) {
+	id, ok := strings.CutPrefix(db, backupPrefix)
+	var c backupComment
+	if !ok || json.Unmarshal([]byte(comment), &c) != nil || !instVersionRE.MatchString(c.Version) {
+		return Backup{ID: id, DB: db}, ok // still listed, so that it can be deleted
+	}
+	return Backup{ID: id, Name: c.Instance, Version: c.Version, Time: c.Time, DB: db}, ok
+}
+
+// backupsOf lists the instance's backups ("" for every instance's, and those without a comment), newest first.
 func backupsOf(iid string) []Backup {
 	pgEnsure()
 	out := []Backup{}
-	for _, r := range pgQuery("SELECT datname, pg_database_size(oid) / 1048576 FROM pg_database", "") {
-		if b, ok := parseBackup(*r[0]); ok && (iid == "" || b.Name == iid) {
-			b.SizeMB, _ = strconv.Atoi(*r[1])
+	for _, r := range pgQuery("SELECT datname, coalesce(shobj_description(oid, 'pg_database'), ''), pg_database_size(oid) / 1048576 FROM pg_database", "") {
+		if b, ok := parseBackup(*r[0], *r[1]); ok && (iid == "" || b.Name == iid) {
+			b.SizeMB, _ = strconv.Atoi(*r[2])
 			out = append(out, b)
 		}
 	}
@@ -250,26 +257,26 @@ func backupsOf(iid string) []Backup {
 	return out
 }
 
-// removeBackups drops backups by database name; it checks them all first, so a typo cannot drop an app DB.
-func removeBackups(names []string) {
+// removeBackups drops backups by ID; it checks them all first, so a typo drops nothing.
+func removeBackups(ids []string) {
 	bs := backupsOf("")
-	for _, n := range names {
-		if !slices.ContainsFunc(bs, func(b Backup) bool { return b.DB == n }) {
-			fail("%s is not a backup (see: mbp backups)", n)
+	for _, id := range ids {
+		if !slices.ContainsFunc(bs, func(b Backup) bool { return b.ID == id }) {
+			fail("%s is not a backup (see: mbp backups)", id)
 		}
 	}
-	for _, n := range names {
-		logf("Dropping backup %s", n)
-		pgQuery(fmt.Sprintf(`DROP DATABASE IF EXISTS "%s"`, n), "")
+	for _, id := range ids {
+		logf("Dropping backup %s", id)
+		pgQuery(fmt.Sprintf(`DROP DATABASE IF EXISTS "%s"`, backupPrefix+id), "")
 	}
 }
 
-// restoreInstance undoes an upgrade: the newest backup (of `which`, a version or a backup's database name, when
+// restoreInstance undoes an upgrade: the newest backup (of `which`, a version or a backup's ID, when
 // given) becomes the app DB again, on the version it was made on. The backup is renamed, not copied, so
 // repeated restores walk back through repeated upgrades.
 func restoreInstance(iid, which string, yes bool) {
 	bs := backupsOf(iid)
-	i := slices.IndexFunc(bs, func(b Backup) bool { return which == "" || which == b.Version || which == b.DB })
+	i := slices.IndexFunc(bs, func(b Backup) bool { return which == "" || which == b.Version || which == b.ID })
 	if i < 0 {
 		fail("metabase-%s has no backup %s(see: mbp backups -n %s)", iid, strings.TrimLeft(which+" ", " "), iid)
 	}
@@ -289,5 +296,6 @@ func restoreInstance(iid, which string, yes bool) {
 	logf("Replacing %s with %s", db, b.DB)
 	pgQuery(fmt.Sprintf(`DROP DATABASE IF EXISTS "%s" WITH (FORCE)`, db), "")
 	pgQuery(fmt.Sprintf(`ALTER DATABASE "%s" RENAME TO "%s"`, b.DB, db), "")
+	pgQuery(fmt.Sprintf(`COMMENT ON DATABASE "%s" IS NULL`, db), "") // the rename keeps it
 	startInstance(iid, false)
 }

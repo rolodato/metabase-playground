@@ -263,6 +263,14 @@ func settings() []Setting {
 		add("premium token", "MB_PREMIUM_EMBEDDING_TOKEN", "default", "none: EE instances start without config.yml (mbp token <token>)")
 	}
 
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} { // githubToken's order
+		if os.Getenv(name) != "" {
+			add("github token", name, "env", "(hidden)")
+		} else {
+			add("github token", name, "default", "none: to download a pull request, mbp asks git credential fill")
+		}
+	}
+
 	sdkSource := "default"
 	if _, ok := os.LookupEnv("MBP_SDK_PLAYGROUND"); ok { // also when empty: that forces the one in mbp
 		sdkSource = "env"

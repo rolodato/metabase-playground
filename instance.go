@@ -28,8 +28,9 @@ var (
 // RESERVED are the names whose hostname, Caddy route ("mbp-<name>") or log name is mbp's own.
 var RESERVED = set("jwt", "mailpit", "jaeger", "mitm", "ui", "catchall", "loopback", "pg", "otelcol", "mbp")
 
-// maxName keeps backupName within the 63 bytes that Postgres silently cuts a name to.
-const maxName = 18
+// maxName keeps instanceDBName within the 63 bytes that Postgres silently cuts a name to, and the hostname
+// sdk-api-<name> within the 63 of a DNS label.
+const maxName = 54
 
 func validName(iid string) bool {
 	return NAME_RE.MatchString(iid) && len(iid) <= maxName && !RESERVED[iid] &&

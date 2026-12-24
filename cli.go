@@ -77,15 +77,18 @@ func selftest() {
 			fail("matches_version(%s, %q) != %v", t.v, t.prefix, t.want)
 		}
 	}
-	for _, v := range []string{"v1.66.2", "v1.66.0.6-beta", "v0.50.0-RC1", "v1.50.0-beta.1"} {
-		for _, id := range []string{"66", "66-2", "ticket-65340"} {
-			name := backupName(instanceDBName(id), v, time.Now())
-			if b, ok := parseBackup(name); !ok || b.Version != v || b.Name != id {
-				fail("parse_backup(%s) = %+v", name, b)
-			}
-			if _, ok := parseBackup(instanceDBName(id)); ok {
-				fail("parse_backup took an app DB for a backup")
-			}
+	if b, ok := parseBackup("mbp_backup_x7", `{"instance":"ticket-65340","version":"v1.66.0.6-beta","time":"2026-12-24T14:30:00-03:00"}`); !ok ||
+		b.ID != "x7" || b.Name != "ticket-65340" || b.Version != "v1.66.0.6-beta" || b.Time.Unix() != 1798133400 {
+		fail("parse_backup = %+v", b)
+	}
+	for _, comment := range []string{"", "a note", "{}"} { // listed, but no instance's
+		if b, ok := parseBackup("mbp_backup_x7", comment); !ok || b.ID != "x7" || b.Name != "" {
+			fail("parse_backup with the comment %q = %+v, %v", comment, b, ok)
+		}
+	}
+	for _, db := range []string{"postgres", instanceDBName("66"), instanceDBName("mbp-backup-x7")} {
+		if _, ok := parseBackup(db, ""); ok {
+			fail("parse_backup took %s for a backup", db)
 		}
 	}
 	home := map[bool]string{true: `C:\Users\a b`, false: "C:/Users/a b"}[OS == "windows"]
@@ -119,6 +122,7 @@ func selftest() {
 	selftestLock()
 	selftestAuth()
 	selftestPremium()
+	selftestPR()
 	for in, want := range map[string]string{"-Xmx2g": "-Xmx2g", "a|b*": "'a|b*'", "it's": `'it'\''s'`, "": "''"} {
 		if got := shellQuote(in); got != want {
 			fail("shellQuote(%q) = %s, want %s", in, got, want)
@@ -274,9 +278,47 @@ func destroyCmd(use, short, loses string, run func(iid string)) *cobra.Command {
 	return c
 }
 
-// startCmd starts the instance, after creating it when it does not exist.
-func startCmd(iid string, a []string) {
-	want, cur := a[0], instanceVersion(iid)
+// editionFlags adds --oss and --ee to c, and returns what reads them: "oss", "ee", or "" for neither.
+func editionFlags(c *cobra.Command, oss, ee string) func() string {
+	var isOSS, isEE bool
+	c.Flags().BoolVar(&isOSS, "oss", false, oss)
+	c.Flags().BoolVar(&isEE, "ee", false, ee)
+	c.MarkFlagsMutuallyExclusive("oss", "ee")
+	return func() string {
+		switch {
+		case isOSS:
+			return "oss"
+		case isEE:
+			return "ee"
+		}
+		return ""
+	}
+}
+
+// startCmd is `mbp start`. A PR's URL also names the instance, unless -n or MBP_INSTANCE does.
+func startCmd() *cobra.Command {
+	var c *cobra.Command
+	var edition func() string
+	c = anyInstanceCmd("start <version>", "Start an instance, or create it", cobra.ExactArgs(1), func(iid string, a []string) {
+		want := a[0]
+		if strings.Contains(want, "://") {
+			name, version := resolvePR(want, or(edition(), "ee"))
+			if want = version; !c.Flags().Changed("name") && os.Getenv("MBP_INSTANCE") == "" {
+				iid = name
+			}
+			if !instanceExists(iid) {
+				downloadJar(version) // before the instance exists: CI may have no jar
+			}
+		}
+		startVersion(iid, withEdition(want, edition()))
+	})
+	edition = editionFlags(c, "run Metabase OSS", "run Metabase Enterprise (the default)")
+	return c
+}
+
+// startVersion starts the instance, after creating it when it does not exist.
+func startVersion(iid, want string) {
+	cur := instanceVersion(iid)
 	if cur != "" && versionAliasRE.MatchString(want) {
 		want = resolveVersion(want)
 	}
@@ -308,12 +350,16 @@ func rootCmd() *cobra.Command {
 	}
 
 	add("inst", "Run instances:",
-		doc(anyInstanceCmd("start <version>", "Start an instance, or create it", cobra.ExactArgs(1), startCmd),
+		doc(startCmd(),
 			"Returns when Metabase is ready. The version of an existing instance must match. To start one without naming its\n"+
 				"version, use mbp restart. To change its version, use mbp upgrade.\n\n"+
+				"The version can also be the URL of a Metabase pull request. mbp then runs the JAR that CI built for its newest\n"+
+				"commit, on an instance called pr-NUMBER (pr-NUMBER-oss with --oss) unless -n or MBP_INSTANCE names it. This needs a\n"+
+				"GitHub login: a token in GH_TOKEN or GITHUB_TOKEN, or else the one that git has for https://github.com.\n\n"+
 				"A name can have up to "+strconv.Itoa(maxName)+" lowercase letters, numbers, and hyphens.",
 			"  mbp start latest             # the latest release\n  mbp start lts -n lts         # the latest long-term support release\n  mbp start 65 -n old          # the latest 65\n"+
-				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start latest-oss -n oss  # Metabase OSS, no token needed"),
+				"  mbp start v1.66.2 -n repro   # an exact release\n  mbp start latest-oss -n oss  # Metabase OSS, no token needed\n"+
+				"  mbp start https://github.com/metabase/metabase/pull/12345"),
 		instanceCmd("stop", "Stop an instance and its SDK app", cobra.NoArgs,
 			func(iid string, _ []string) { stopInstance(iid) }),
 		instanceCmd("restart", "Restart an instance, for example to apply its config file", cobra.NoArgs,
@@ -440,7 +486,7 @@ func restoreCmd() *cobra.Command {
 		cobra.MaximumNArgs(1), func(iid string, a []string) { restoreInstance(iid, arg(a, 0), yes) })
 	doc(c, "Replaces the application database with the newest backup, and starts the version that made it. You lose every\n"+
 		"change made after the backup. Run it again to go back one more upgrade.\n\n"+
-		"To choose another backup, add its version, or its name from mbp backups. This also works after mbp rm.",
+		"To choose another backup, add its version, or its ID from mbp backups. This also works after mbp rm.",
 		"  mbp restore\n  mbp restore v1.65.8")
 	c.ValidArgsFunction = func(cc *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
 		if len(a) > 0 {
@@ -481,13 +527,16 @@ func backupsCmd() *cobra.Command {
 	c := cmd("backups", "List the backups that mbp upgrade made",
 		cobra.NoArgs, func([]string) {
 			cliOut(backupsOf(iid), func(b Backup) []string {
-				return []string{b.Name, b.Version, b.Time.Format("2006-01-02 15:04:05"), fmt.Sprintf("%d MB", b.SizeMB), b.DB}
+				if b.Name == "" {
+					return []string{b.ID, "unknown (mbp stopped while it made this backup)", "", "", fmt.Sprintf("%d MB", b.SizeMB)}
+				}
+				return []string{b.ID, b.Name, b.Version, b.Time.Local().Format("2006-01-02 15:04:05"), fmt.Sprintf("%d MB", b.SizeMB)}
 			})
 		})
 	nameFlag(c, &iid, "", "only the backups of this instance (default all)")
-	rm := cmd("rm <name>...", "Delete backups, by the name in the last column of mbp backups", cobra.MinimumNArgs(1), removeBackups)
+	rm := cmd("rm <id>...", "Delete backups, by the ID in the first column of mbp backups", cobra.MinimumNArgs(1), removeBackups)
 	rm.ValidArgsFunction = func(_ *cobra.Command, a []string, _ string) ([]string, cobra.ShellCompDirective) {
-		return completeBackups("", func(b Backup) string { return b.DB }, a)
+		return completeBackups("", func(b Backup) string { return b.ID }, a)
 	}
 	c.AddCommand(rm)
 	return c
@@ -527,16 +576,12 @@ func sdkCmd() *cobra.Command {
 }
 
 func downloadCmd() *cobra.Command {
-	var oss bool
+	var edition func() string
 	c := cmd("download <version>", "Download a JAR without starting it",
 		cobra.ExactArgs(1), func(a []string) {
-			what := a[0]
-			if oss && (what == "latest" || what == "lts") {
-				what += "-oss"
-			}
-			downloadJar(inEdition(what, map[bool]string{true: "oss", false: "ee"}[oss]))
+			downloadJar(withEdition(a[0], edition()))
 		})
-	c.Flags().BoolVar(&oss, "oss", false, "download Metabase OSS instead of Enterprise")
+	edition = editionFlags(c, "download Metabase OSS", "download Metabase Enterprise (the default)")
 	doc(c, "", "  mbp download 65\n  mbp download v1.66.2\n  mbp download 66 --oss")
 	return c
 }
@@ -604,7 +649,8 @@ func listInstances([]string) {
 
 // versionsCmd lists downloaded jars, or with --all every published version (downloaded ones keep their size).
 func versionsCmd() *cobra.Command {
-	var all, latest, asc, oss, ee, long bool
+	var all, latest, asc, long bool
+	var edition func() string
 	var since, n int
 	c := cmd("versions [prefix]", "List the JARs you've downloaded, or every published version", cobra.MaximumNArgs(1),
 		func(a []string) {
@@ -612,11 +658,7 @@ func versionsCmd() *cobra.Command {
 			if len(a) > 0 {
 				prefix = a[0]
 			}
-			edition := "" // both
-			if oss != ee {
-				edition = map[bool]string{true: "oss", false: "ee"}[oss]
-			}
-			listVersions(prefix, all, edition, latest, since, asc, n, long)
+			listVersions(prefix, all, edition(), latest, since, asc, n, long)
 		})
 	c.Example = "  mbp versions                 # the JARs you've downloaded\n  mbp versions -a 64           # every published 64\n  mbp versions -a 64.8         # 64.8, 64.8.1, ...\n  mbp versions -a --latest     # the newest release of each major version"
 	c.Flags().BoolVarP(&all, "all", "a", false, "every published version, not only downloaded ones")
@@ -624,8 +666,7 @@ func versionsCmd() *cobra.Command {
 	c.Flags().IntVar(&since, "since", 0, "only majors >= this one, e.g. 54")
 	c.Flags().BoolVar(&asc, "asc", false, "oldest first")
 	c.Flags().IntVarP(&n, "n", "n", 0, "only the first n rows (after --asc)")
-	c.Flags().BoolVar(&oss, "oss", false, "only OSS (v0)")
-	c.Flags().BoolVar(&ee, "ee", false, "only Enterprise (v1)")
+	edition = editionFlags(c, "only OSS (v0)", "only Enterprise (v1)")
 	c.Flags().BoolVarP(&long, "long", "l", false, "also show the edition and the size of the JAR")
 	return c
 }
@@ -673,7 +714,7 @@ func listVersions(prefix string, all bool, edition string, latest bool, since in
 	for _, v := range vs {
 		k := versionKey(v) // [edition, major, ...]
 		if len(k) < 2 || !matchesVersion(v, prefix) || k[1] < since || edition != "" && editionOf(v) != edition ||
-			latest && (strings.Contains(v, "beta") || seen[fmt.Sprint(k[:2])]) {
+			latest && (strings.Contains(v, "beta") || commitBuildRE.MatchString(v) || seen[fmt.Sprint(k[:2])]) {
 			continue
 		}
 		seen[fmt.Sprint(k[:2])] = true
@@ -808,8 +849,8 @@ func selftestNames() {
 			fail("valid_name took %q", id)
 		}
 	}
-	if n := len(backupName(instanceDBName(strings.Repeat("a", maxName)), "v1.66.10.16-beta", time.Now())); n > 63 {
-		fail("a backup name can have %d bytes", n)
+	if long := strings.Repeat("a", maxName); !validName(long) || len(instanceDBName(long)) > 63 || len("sdk-api-"+long) > 63 {
+		fail("the longest name does not fit a database name or a hostname")
 	}
 	vs := []string{"v1.65.8", "v1.65.10", "v1.66.2", "v1.66.2.2", "v1.67.0-beta"}
 	for prefix, want := range map[string]string{"": "v1.66.2.2", "65": "v1.65.10", "66.2": "v1.66.2.2", "67": "v1.67.0-beta", "68": ""} {
@@ -830,6 +871,14 @@ func selftestNames() {
 	}
 	if a, b, c := inEdition("lts", "oss"), inEdition("lts-oss", "ee"), inEdition("lts", "ee"); a != "lts" || b != "lts-oss" || c != "lts" {
 		fail("in_edition of an alias: %s %s %s", a, b, c)
+	}
+	for in, want := range map[[2]string]string{{"66", ""}: "66", {"66", "oss"}: "v0.66", {"66", "ee"}: "v1.66", {"latest", "oss"}: "latest-oss",
+		{"lts", "ee"}: "lts", {"lts-oss", "oss"}: "lts-oss", {"v1.66.2", "ee"}: "v1.66.2", {"v0", "oss"}: "v0",
+		{"v1", "oss"}: "", {"v1.66", "oss"}: "", {"v0.66", "ee"}: "", {"latest-oss", "ee"}: ""} { // "": refused
+		got := ""
+		if err := catch(func() { got = withEdition(in[0], in[1]) }); (err != nil) != (want == "") || got != want {
+			fail("with_edition(%q, %q) = %q (%v), want %q", in[0], in[1], got, err, want)
+		}
 	}
 	home := HOME
 	defer func() { HOME = home }()
